@@ -103,7 +103,7 @@ setInterval(() => {
 function runCut(done) {
   const a = runA; runA = null; if (!a) return; const s = skById(a.s), tr = byId(a.x); if (!s || !tr) return;
   const len = effDur(tLen(tr)) || 1, r = done && a.sec > len * 0.5 ? 100 : Math.min(100, Math.round(a.sec / len * 100)); if (a.sec < 12 && r < FULL) return; // すぐ止めたものは残さない
-  if (ATT[dayOf(a.t)]?.m[s.id] === 'n') attPut(dayOf(a.t), o => { delete o.m[s.id]; }); // 欠席と聞いていた人が来て滑ったら、出席に変わる
+  attCame(s.id, a.t); // 欠席と聞いていた人が来て滑ったら、出席に変わる
   RUNS.push({id: uid(), t: a.t, s: s.id, n: s.name, x: tr.id, m: songName(tr, s), p: a.p, r, pl: a.pl}); runsSave(ymOf(a.t)); if (view === 'rec') renderRec(); if (view === 'prep') renderPrep();
 }
 addEventListener('pagehide', () => runCut());
@@ -357,7 +357,7 @@ function recRows(ym) {
   for (const r of a) { const o = m.get(r.s) || m.set(r.s, {s: null, n: r.n, fp: 0, sp: 0, part: 0, last: 0}).get(r.s); if (r.r >= FULL) r.p === 'SP' ? o.sp++ : o.fp++; else o.part++; o.last = Math.max(o.last, r.t); }
   const l = [...m.values()].map(o => ({...o, all: o.fp + o.sp})); l.sort((x, y) => recSort === 'name' ? COLL.compare(sNorm(x.s?.yomi || x.n), sNorm(y.s?.yomi || y.n)) : (recSort === 'few' ? x.all - y.all : y.all - x.all) || COLL.compare(x.n, y.n)); return l;
 }
-async function recGo(d) { recM = recYm(recM, d); recDay = attD = ''; await Promise.all([runsLoad(recM), runsLoad(recYm(recM, 1)), attLoad(recM)]); renderRec(); }
+async function recGo(d) { recM = recYm(recM, d); recDay = attD = ''; await Promise.all([runsLoad(recM), runsLoad(recYm(recM, 1)), attNeed()]); renderRec(); }
 function renderRec() {
   requestAnimationFrame(dkSet);
   if (view !== 'rec') return; const box = $('rec'); if (!recM) recM = ymOf(Date.now() - CUT); const top = box.querySelector('.rcl')?.scrollTop || 0;
@@ -377,7 +377,7 @@ $('rec').onclick = e => {
   if (a === 'out') openMenu(b, [{ic: 'image', label: t('p.recImg'), sub: t('p.recImgD'), run: async () => shareSheet(await recCanvas(recM), t('p.recFile', {m: recM}))}, {ic: 'grid', label: t('p.recCsv'), sub: t('p.recCsvD'), run: recCsv}]);
 };
 function recSkater(id) {
-  const s = skById(id); if (!s) return; const a = RUNS.filter(r => r.s === id).sort((x, y) => y.t - x.t), days = [...new Set(a.map(r => dayOf(r.t)))], m = a.filter(r => dayOf(r.t).slice(0, 7) === recM && r.r >= FULL), was = attClub; attClub = ''; const A = attMonth(recM), Ay = A.rows.find(r => r.id === id)?.y || 0; attClub = was;
+  const s = skById(id); if (!s) return; const a = RUNS.filter(r => r.s === id).sort((x, y) => y.t - x.t), days = [...new Set(a.map(r => dayOf(r.t)))], m = a.filter(r => dayOf(r.t).slice(0, 7) === recM && r.r >= FULL), A = attView(recM, '', ''), Ay = A.rows.find(r => r.id === id)?.y || 0;
   openSheet(s.name, `<div class="rsk">${avatar(s, 'lg')}<div class="rsn"><p>${ymName(recM)}</p>${[[m.length, t('p.times')], [m.filter(r => r.p !== 'SP').length, 'FP'], [m.filter(r => r.p === 'SP').length, 'SP']].map(([n, l]) => `<div><b class="n">${n}</b><small>${l}</small></div>`).join('')}${A.past.length ? `<div><b class="n">${Ay}<small>/${A.past.length}</small></b><small>${t('at.y')}</small></div>` : ''}</div></div><div class="rsd">${days.slice(0, 40).map(d => `<div><b>${mdName(d)}</b><span>${a.filter(r => dayOf(r.t) === d).sort((x, y) => x.t - y.t).map(r => `<i class="${r.p === 'SP' ? 'SP' : 'FP'}${r.r >= FULL ? '' : ' part'}" title="${esc(r.m)} ${r.r}%">${r.p || 'FP'}</i>`).join('')}</span></div>`).join('') || `<p class="mut">${t('a.noLog')}</p>`}</div>`, {cls: 'narrow', foot: `<button class="q" data-ed>${ic('edit')}${t('a.editSk')}</button><button class="pri" data-x>${t('close')}</button>`}).box.querySelector('[data-ed]').onclick = () => { layers.at(-1)?.close(); openSkater(id); };
 }
 async function recCanvas(ym) {

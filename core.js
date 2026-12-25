@@ -1,7 +1,7 @@
 // おとばこplus 中核(データ・再生・取り込み・バックアップ・変換)。画面は ui.js、plusだけの機能は plus.js
 'use strict';
 const $ = id => document.getElementById(id);
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /* ========== 設定 ==========
    項目の名前は「おとばこ」「おとばこα」と同じ。バックアップをどの版でも読めるように、使わない項目(skin など)も消さずに持っておく */
@@ -49,6 +49,7 @@ let L = I18N[S.lang] ? S.lang : 'ja';
 const t = (k, v) => {
   let s = I18N[L]?.[k] ?? I18N.ja[k] ?? k;
   if (v) for (const [a, b] of Object.entries(v)) s = s.split('{' + a + '}').join(b);
+  if (v && s.includes('|')) s = s.replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_, a, one, more) => String(v[a]) === '1' ? one : more); // 英語の「1 day / 2 days」
   return s;
 };
 function applyI18n() {

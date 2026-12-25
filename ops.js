@@ -201,7 +201,7 @@ addEventListener('keydown', e => {
     if (e.code !== 'Escape') { const c = comboOf(e); for (const k in S.keys) if (S.keys[k] === c) S.keys[k] = ''; S.keys[keyCap] = c; saveS(); }
     keyCap = null; renderSetBody(); return;
   }
-  if (e.defaultPrevented || layers.length || document.querySelector('.obo-back') || e.target.closest?.('input:not([type=range]),select,textarea')) return;
+  if (e.defaultPrevented || layers.length || document.querySelector('.obo-back') || e.target.closest?.('input:not([type=range]),select,textarea') || attKeyOn(e)) return; // 出欠表の中では、矢印や数字を表のために使う
   const c = comboOf(e), a = Object.keys(S.keys).find(k => S.keys[k] === c) || (S.remote && REMOTE[c]);
   if (a) { e.preventDefault(); e.stopPropagation(); if (e.repeat && !['fwd', 'back', 'volUp', 'volDown'].includes(a)) return; ACTIONS[a](); }
 }, true);

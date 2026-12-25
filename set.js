@@ -242,13 +242,13 @@ async function diagAct(a) {
 }
 
 /* ========== 使い方 ========== */
-const TUT_SEL = [null, '#nav [data-v=songs]', '#nav [data-v=sk]', '#pList', '#how', '#bTill', '#bPP', '#bCue', '#bPrac', '#nav [data-v=rec]', '[data-rt=att]'], TUT_VIEW = {1: 'songs', 2: 'sk', 3: 'prep', 4: 'prep', 5: 'prep', 6: 'rink', 7: 'rink', 8: 'rink', 9: 'rec', 10: 'rec'};
+const TUT_SEL = [null, '#nav [data-v=songs]', '#nav [data-v=sk]', '#pList', '#how', '#bTill', '#bPP', '#bCue', '#bPrac', '#nav [data-v=rec]', '[data-rt=att]', '.tbn'], TUT_VIEW = {1: 'songs', 2: 'sk', 3: 'prep', 4: 'prep', 5: 'prep', 6: 'rink', 7: 'rink', 8: 'rink', 9: 'rec', 10: 'rec', 11: 'rec'};
 let tutHl = null;
 function openTut(i = 0) {
   if (locked()) return toast(t('prac.locked')); const pages = TUT[L] || TUT.ja, back0 = view;
   const L1 = openLayer('sheet tut', '', {back: 'clear', onClose: () => { tutHl?.classList.remove('hl'); tutHl = null; LS.set('seen', '1'); setView(back0); }});
   const show = k => {
-    i = Math.max(0, Math.min(pages.length - 1, k)); const [h, b] = pages[i]; prepTab = i === 5 ? 'ord' : 'mem'; if (i > 8) recTab = i === 10 ? 'att' : 'run'; setView(TUT_VIEW[i] || 'rink');
+    i = Math.max(0, Math.min(pages.length - 1, k)); const [h, b] = pages[i]; prepTab = i === 5 ? 'ord' : 'mem'; if (i > 8) recTab = i > 9 ? 'att' : 'run'; setView(TUT_VIEW[i] || 'rink');
     L1.box.innerHTML = sheetHtml(h, b, `<span class="cnt">${i + 1} / ${pages.length}</span><span class="sp"></span>${i ? `<button class="q" data-g="-1">${t('prev')}</button>` : ''}<button class="pri" data-g="1">${i === pages.length - 1 ? t('a.done') : t('next')}</button>`).replace('class="pri" data-g', 'class="go" data-g');
     tutHl?.classList.remove('hl'); tutHl = TUT_SEL[i] ? document.querySelector(TUT_SEL[i]) : null; if (tutHl && !tutHl.getClientRects().length) tutHl = null; tutHl?.classList.add('hl');
     L1.box.classList.toggle('lft', !!tutHl && tutHl.getBoundingClientRect().left > innerWidth / 2 - 60);
@@ -265,7 +265,7 @@ function openHelp() {
   const L1 = openSheet(t('a.hbT'), '<div class="hb"></div>', {cls: 'help'}), draw = () => { const h = L1.box.querySelector('.hb'); if (h) h.innerHTML = card('tut', 'book', 'a.hbTut', 'a.hbTutD') + card('qa', 'qa', 'a.hbQa', 'a.hbQaD') + (fbEnv.cfg ? card('fb', 'mail', 'a.hbFb', navigator.onLine ? 'a.hbFbD' : 'a.fbOff') : ''); };
   draw(); fbLoad().then(draw); L1.box.addEventListener('click', e => { const k = e.target.closest('[data-hb]')?.dataset.hb; if (!k) return; L1.close(); k === 'tut' ? openTut(0) : k === 'qa' ? openQa() : openFb(); });
 }
-const QA_ACT = ['songs', 'sk', 'prep', 'prep', 'prep', '', '', 'att', '', '', 'sound', 'sound', 'display', '', 'backup', 'backup', 'plan', 'code'];
+const QA_ACT = ['songs', 'sk', 'prep', 'prep', 'prep', '', '', 'att', 'att', 'att', 'att', '', '', 'sound', 'sound', 'display', '', 'backup', 'backup', 'plan', 'code'];
 function openQa() {
   const list = QA[L] || QA.ja, L1 = openSheet(t('a.hbQa'), `<input type="search" class="qaq" placeholder="${esc(t('a.qaFind'))}" aria-label="${esc(t('a.qaFind'))}"><div class="qal">${list.map(([q, a], i) => `<details data-q="${i}"><summary>${q}${ic('chev')}</summary><div>${a}${QA_ACT[i] ? `<button class="q" data-go="${QA_ACT[i]}">${t('a.qaGo.' + QA_ACT[i])}</button>` : ''}</div></details>`).join('')}</div><p class="none" hidden>${t('a.qaNone')}</p>`, {cls: 'help qa', foot: `<button class="q" data-bk>${t('a.hbBack')}</button>${fbEnv.cfg ? `<button class="q" data-fb>${ic('mail')}${t('a.hbFb')}</button>` : ''}`}), box = L1.box;
   box.querySelector('.qaq').oninput = e => { const w = norm(e.target.value).split(/\s+/).filter(Boolean); let n = 0; box.querySelectorAll('details').forEach((d, i) => { const h = norm(list[i].join(' ').replace(/<[^>]+>/g, '')), ok = w.every(x => h.includes(x)); d.hidden = !ok; n += ok; }); box.querySelector('.none').hidden = n > 0; };
@@ -365,7 +365,7 @@ const netChip = () => { $('net').hidden = navigator.onLine; $('net').textContent
 addEventListener('online', netChip); addEventListener('offline', netChip);
 function relabel() { applyI18n(); netChip(); uiGaps(); uiSnd(); setPP(); licUi(); renderAll(); updateNp(); storage(); pracLook(); }
 function bkReminder() {
-  if (!S.bkRemind || !tracks.length) return; let first = +LS.get('first') || 0; if (!first) { first = Date.now(); LS.set('first', String(first)); }
+  if (!S.bkRemind || !tracks.length && !attAny()) return; let first = +LS.get('first') || 0; if (!first) { first = Date.now(); LS.set('first', String(first)); }
   if (LS.get('bkr') === new Date().toDateString()) return; const days = Math.floor((Date.now() - (lastBk() || first)) / 86400000);
   if (days >= S.bkRemind) { LS.set('bkr', new Date().toDateString()); setTimeout(() => toast(t('a.bkRemind', {n: days}), 8000, {label: t('a.open'), run: () => openSettings('backup')}), 2500); }
 }
@@ -385,7 +385,7 @@ function bkReminder() {
     if (queue.length === last.queue.length) i = last.qi; // 同じ人が2回出る順番でも、続きの場所を正しく戻す
     if (i >= 0) { if (shuffle) { qi = i; makeOrder(); } playAt(i, false); }
   }
-  if (qi >= 0 && lastPosAt() > Date.now() - 3 * 3600e3) setView('rink'); pracLook(); renderAll(); updateNp(); storage(); sizeRink(); document.body.classList.add('ready'); sched = schRead(); schSave();
+  if (qi >= 0 && lastPosAt() > Date.now() - 3 * 3600e3) setView('rink'); else if (noData() && !helloOn()) { recTab = 'att'; setView('rec'); } pracLook(); renderAll(); updateNp(); storage(); sizeRink(); document.body.classList.add('ready'); sched = schRead(); schSave();
   document.fonts?.ready.then(() => { fitName(); marquee(); });
   try { const r = JSON.parse(LS.get('prac') || 'null'); if (r?.t0) { pracOn = true; pracT0 = r.t0; pracLook(); } } catch {}
   try { const m = sessionStorage.getItem('obp.restored'); if (m) { sessionStorage.removeItem('obp.restored'); toast(m, 7000); } } catch {}
