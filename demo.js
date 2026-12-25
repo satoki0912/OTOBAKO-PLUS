@@ -73,13 +73,21 @@ const Demo = (() => {
     pls.push(p); await put('playlists', p);
     // 3週間ぶんの、きろくの見本
     let seed = 7; const rd = () => (seed = seed * 16807 % 2147483647) / 2147483647, now = new Date(); for (let k = 23; k > 0; k--) { const x = new Date(now); x.setDate(x.getDate() - k); if (![2, 4, 6].includes(x.getDay())) continue; x.setHours(19, 5, 0, 0); let tm = +x; for (let g = 0; g < 2; g++) SK.forEach((s, i) => { if (rd() < 0.16 + (i === 3 ? 0.3 : 0) + g * 0.25) return; const pg = g && s.sp ? 'SP' : 'FP', y = byId(pg === 'SP' ? s.sp : s.fp); RUNS.push({id: uid(), t: tm, s: s.id, n: s.name, x: y.id, m: y.title, p: pg, r: rd() < 0.06 ? 38 : 100, pl: p.id, demo: 1}); tm += 95000 + rd() * 60000; }); }
+    // 出欠の見本。来なかった人は欠席か、まだのまま。きょうと、つぎの練習日は、返事がそろう途中にしておく
+    const dd = k => { const x = new Date(now); x.setDate(x.getDate() + k); return dayOf(+x); }, id = i => SK[i].id, put1 = (d, f) => { attPut(d, o => { o.demo = 1; o.t = t('at.dm'); o.f = '19:00'; o.e = '20:30'; f(o); }); };
+    for (const k of new Set(RUNS.filter(r => r.demo).map(r => dayOf(r.t)))) { await attLoad(k.slice(0, 7)); const ran = attRan(k); put1(k, o => { SK.forEach((s, i) => { if (!ran.has(s.id)) { if (rd() < 0.8) o.m[s.id] = 'n'; } else if (rd() < 0.12) { o.m[s.id] = 'l'; if (i % 2) o.x = {...o.x, [s.id]: t('at.memoP').replace(/^.*?[:\uff1a]\s*/, '')}; } }); }); }
+    await attLoad(dd(0).slice(0, 7)); put1(dd(0), o => { o.f = pad2(new Date(+d - 90 * 60000).getHours()) + ':00'; o.e = p.plus.till; [0, 1, 2, 4, 6].forEach(i => { o.m[id(i)] = 'y'; }); o.m[id(3)] = 'l'; o.x = {[id(3)]: t('at.memoP').replace(/^.*?[:\uff1a]\s*/, '')}; });
+    let nx = 1; while (![2, 4, 6].includes(new Date(dd(nx) + 'T12:00:00').getDay())) nx++; await attLoad(dd(nx).slice(0, 7)); put1(dd(nx), o => { [0, 2, 3, 5].forEach(i => { o.m[id(i)] = 'y'; }); o.m[id(6)] = 'n'; }); await attQ;
     for (const ym of new Set(RUNS.map(r => ymOf(r.t)))) await runsSave(ym); LS.set('demo', '1'); LS.set('seen', '1'); prog(1); curPl = p.id; await put('kv', curPl, 'curPl'); sortTracks(); sortSk(); storage(); setTimeout(scanSilence, 300);
   }
   async function clear() {
     if (isPlaying() || wantPlay) emergencyStop(); brkOff(); const T = tracks.filter(x => x.plus?.demo).map(x => x.id), K = skaters.filter(s => s.plus?.demo).map(s => s.id), P = pls.filter(p => p.plus?.demo).map(p => p.id), g = new Set([...T, ...K.map(k => 's:' + k)]), left = pls.filter(p => !P.includes(p.id) && p.ids.some(e => g.has(e))).map(p => ({...p, ids: p.ids.filter(e => !g.has(e))}));
     const fix = skaters.filter(s => !K.includes(s.id) && s.songs.some(x => g.has(x))).map(s => ({...s, songs: s.songs.filter(x => !g.has(x)), fp: g.has(s.fp) ? null : s.fp, sp: g.has(s.sp) ? null : s.sp}));
     await txm(['tracks', 'files', 'skaters', 'playlists'], 'readwrite', (ts, fs, ss, ps) => { T.forEach(k => { ts.delete(k); fs.delete(k); }); K.forEach(k => ss.delete(k)); P.forEach(k => ps.delete(k)); left.forEach(p => ps.put(p)); fix.forEach(s => ss.put(s)); });
-    const ms = new Set(RUNS.filter(r => r.demo).map(r => ymOf(r.t))); RUNS = RUNS.filter(r => !r.demo && !K.includes(r.s)); for (const m of ms) await runsSave(m); for (const k of K) del('kv', voiceKey(k)).catch(() => {});
+    const ms = new Set(RUNS.filter(r => r.demo).map(r => ymOf(r.t))); RUNS = RUNS.filter(r => !r.demo && !K.includes(r.s)); for (const m of ms) await runsSave(m); 
+    // 出欠からは、見本の人のしるしと、見本の練習日だけを消す(体験のあいだに自分でつけたものは残す)
+    for (const x of (await tx('kv', 'readonly', st => st.getAllKeys()).catch(() => [])).filter(x => String(x).startsWith('plus.att.'))) await attLoad(x.slice(9));
+    for (const d in ATT) { const a = ATT[d]; let n = 0; for (const f of ['m', 'x', 'nm']) for (const i of K) if (a[f] && i in a[f]) { delete a[f][i]; n++; } if (a.demo) { n++; delete a.demo; if (Object.keys(a.m).length) a.t = a.f = a.e = ''; else delete ATT[d]; } if (n) attSave(d); } await attQ; for (const k of K) del('kv', voiceKey(k)).catch(() => {});
     tracks = tracks.filter(x => !T.includes(x.id)); skaters = skaters.filter(s => !K.includes(s.id)); pls = pls.filter(p => !P.includes(p.id)); left.forEach(u => Object.assign(pls.find(p => p.id === u.id), u)); fix.forEach(u => Object.assign(skById(u.id), u)); LS.del('demo'); curPl = pls.some(p => p.id === curPl) ? curPl : pls[0]?.id || null; await put('kv', curPl, 'curPl'); ctx = null; queue = []; qi = -1; clearSrc(); del('kv', 'last').catch(() => {}); dropUndo(); storage();
   }
   return {make, clear, compose, wav, SONGS};

@@ -242,13 +242,13 @@ async function diagAct(a) {
 }
 
 /* ========== 使い方 ========== */
-const TUT_SEL = [null, '#nav [data-v=songs]', '#nav [data-v=sk]', '#pList', '#how', '#bTill', '#bPP', '#bCue', '#bPrac', '#nav [data-v=rec]'], TUT_VIEW = {1: 'songs', 2: 'sk', 3: 'prep', 4: 'prep', 5: 'prep', 6: 'rink', 7: 'rink', 8: 'rink', 9: 'rec'};
+const TUT_SEL = [null, '#nav [data-v=songs]', '#nav [data-v=sk]', '#pList', '#how', '#bTill', '#bPP', '#bCue', '#bPrac', '#nav [data-v=rec]', '[data-rt=att]'], TUT_VIEW = {1: 'songs', 2: 'sk', 3: 'prep', 4: 'prep', 5: 'prep', 6: 'rink', 7: 'rink', 8: 'rink', 9: 'rec', 10: 'rec'};
 let tutHl = null;
 function openTut(i = 0) {
   if (locked()) return toast(t('prac.locked')); const pages = TUT[L] || TUT.ja, back0 = view;
   const L1 = openLayer('sheet tut', '', {back: 'clear', onClose: () => { tutHl?.classList.remove('hl'); tutHl = null; LS.set('seen', '1'); setView(back0); }});
   const show = k => {
-    i = Math.max(0, Math.min(pages.length - 1, k)); const [h, b] = pages[i]; prepTab = i === 5 ? 'ord' : 'mem'; setView(TUT_VIEW[i] || 'rink');
+    i = Math.max(0, Math.min(pages.length - 1, k)); const [h, b] = pages[i]; prepTab = i === 5 ? 'ord' : 'mem'; if (i > 8) recTab = i === 10 ? 'att' : 'run'; setView(TUT_VIEW[i] || 'rink');
     L1.box.innerHTML = sheetHtml(h, b, `<span class="cnt">${i + 1} / ${pages.length}</span><span class="sp"></span>${i ? `<button class="q" data-g="-1">${t('prev')}</button>` : ''}<button class="pri" data-g="1">${i === pages.length - 1 ? t('a.done') : t('next')}</button>`).replace('class="pri" data-g', 'class="go" data-g');
     tutHl?.classList.remove('hl'); tutHl = TUT_SEL[i] ? document.querySelector(TUT_SEL[i]) : null; if (tutHl && !tutHl.getClientRects().length) tutHl = null; tutHl?.classList.add('hl');
     L1.box.classList.toggle('lft', !!tutHl && tutHl.getBoundingClientRect().left > innerWidth / 2 - 60);
@@ -265,11 +265,11 @@ function openHelp() {
   const L1 = openSheet(t('a.hbT'), '<div class="hb"></div>', {cls: 'help'}), draw = () => { const h = L1.box.querySelector('.hb'); if (h) h.innerHTML = card('tut', 'book', 'a.hbTut', 'a.hbTutD') + card('qa', 'qa', 'a.hbQa', 'a.hbQaD') + (fbEnv.cfg ? card('fb', 'mail', 'a.hbFb', navigator.onLine ? 'a.hbFbD' : 'a.fbOff') : ''); };
   draw(); fbLoad().then(draw); L1.box.addEventListener('click', e => { const k = e.target.closest('[data-hb]')?.dataset.hb; if (!k) return; L1.close(); k === 'tut' ? openTut(0) : k === 'qa' ? openQa() : openFb(); });
 }
-const QA_ACT = ['songs', 'sk', 'prep', 'prep', 'prep', '', '', '', '', 'sound', 'sound', 'display', '', 'backup', 'backup', 'plan'];
+const QA_ACT = ['songs', 'sk', 'prep', 'prep', 'prep', '', '', 'att', '', '', 'sound', 'sound', 'display', '', 'backup', 'backup', 'plan', 'code'];
 function openQa() {
   const list = QA[L] || QA.ja, L1 = openSheet(t('a.hbQa'), `<input type="search" class="qaq" placeholder="${esc(t('a.qaFind'))}" aria-label="${esc(t('a.qaFind'))}"><div class="qal">${list.map(([q, a], i) => `<details data-q="${i}"><summary>${q}${ic('chev')}</summary><div>${a}${QA_ACT[i] ? `<button class="q" data-go="${QA_ACT[i]}">${t('a.qaGo.' + QA_ACT[i])}</button>` : ''}</div></details>`).join('')}</div><p class="none" hidden>${t('a.qaNone')}</p>`, {cls: 'help qa', foot: `<button class="q" data-bk>${t('a.hbBack')}</button>${fbEnv.cfg ? `<button class="q" data-fb>${ic('mail')}${t('a.hbFb')}</button>` : ''}`}), box = L1.box;
   box.querySelector('.qaq').oninput = e => { const w = norm(e.target.value).split(/\s+/).filter(Boolean); let n = 0; box.querySelectorAll('details').forEach((d, i) => { const h = norm(list[i].join(' ').replace(/<[^>]+>/g, '')), ok = w.every(x => h.includes(x)); d.hidden = !ok; n += ok; }); box.querySelector('.none').hidden = n > 0; };
-  box.addEventListener('click', e => { if (e.target.closest('[data-bk]')) { L1.close(); return openHelp(); } if (e.target.closest('[data-fb]')) { L1.close(); return openFb(); } const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return; L1.close(); if (['sound', 'display', 'backup'].includes(g)) openSettings(g); else if (g === 'plan') openPlan(); else setView(g); });
+  box.addEventListener('click', e => { if (e.target.closest('[data-bk]')) { L1.close(); return openHelp(); } if (e.target.closest('[data-fb]')) { L1.close(); return openFb(); } const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return; L1.close(); if (['sound', 'display', 'backup'].includes(g)) openSettings(g); else if (g === 'plan') openPlan(); else if (g === 'code') openCode(); else if (g === 'att') { recTab = 'att'; LS.set('recTab', 'att'); setView('rec'); } else setView(g); });
 }
 /* フィードバック。送り先は feedback.txt に書いた Google フォーム(事前入力したリンク)。アプリの版を上げなくても、いつでも変えられる */
 function fbParse(txt) {
@@ -300,25 +300,57 @@ function openFb() {
 $('bHelp').onclick = openHelp;
 
 /* ========== プラン(お試し・申し込み・利用コード)========== */
-const licLine = () => LIC.st === 'trial' ? t('p.lnTrial', {d: new Date(LIC.until).toLocaleDateString(LOCALE[L], {month: 'long', day: 'numeric'}), n: LIC.left}) : LIC.st === 'paid' ? t('p.lnPaid', {c: LIC.name || t('appName'), d: new Date(LIC.until).toLocaleDateString(LOCALE[L], {year: 'numeric', month: 'long', day: 'numeric'})}) : t(LIC.why === 'stop' ? 'p.lnStop' : LIC.why === 'end' ? 'p.lnCode' : 'p.lnEnd');
-const PLUS_F = [['even', 'f.auto'], ['chart', 'f.rec'], ['image', 'f.share'], ['board', 'f.board'], ['trophy', 'f.ev'], ['horn', 'f.call'], ['flag', 'f.cue'], ['vol', 'f.lv'], ['cut', 'f.edit'], ['eq', 'f.os']];
+const ymdName = ms => new Date(ms).toLocaleDateString(LOCALE[L], {year: 'numeric', month: 'long', day: 'numeric'});
+const licLine = () => LIC.st === 'trial' ? t('p.lnTrial', {d: new Date(LIC.until).toLocaleDateString(LOCALE[L], {month: 'long', day: 'numeric'}), n: LIC.left}) : LIC.st === 'paid' ? LIC.u === 'ever' ? t('p.lnEver') : LIC.late ? t('p.lnLate', {d: ymdName(LIC.until), n: GRACE + LIC.left}) : LIC.until ? t('p.lnPaid', {d: ymdName(LIC.until)}) : t('p.lnOpen') : t(LIC.why === 'stop' ? 'p.lnStop' : LIC.why === 'end' ? 'p.lnCode' : 'p.lnEnd');
+const PLUS_F = [['even', 'f.auto'], ['chart', 'f.rec'], ['att', 'f.att'], ['image', 'f.share'], ['board', 'f.board'], ['trophy', 'f.ev'], ['horn', 'f.call'], ['flag', 'f.cue'], ['vol', 'f.lv'], ['cut', 'f.edit'], ['eq', 'f.os']];
 // 「月額980円」の形なら、いまの言語の書き方にする
 const priceTxt = () => { const m = /^月額\s*([\d,]+)\s*円$/.exec(PLAN.price.normalize('NFKC')); return m ? t('p.perMon', {n: m[1]}) : PLAN.price; };
-const PLUS_AT = {auto: 0, records: 1, share: 2, board: 3, event: 4, call: 5, cue: 6, level: 7, edit: 8, sound: 9, look: 9, sched: 0};
+const PLUS_AT = {auto: 0, records: 1, att: 2, share: 3, board: 4, event: 5, call: 6, cue: 7, level: 8, edit: 9, sound: 10, look: 10, sched: 0};
 function openPlan(at) {
   closePop(); const paid = LIC.st === 'paid' && !LIC.late, k = PLUS_AT[at] ?? -1, link = (u, l) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${l}</a>` : '';
-  const buy = paid ? '' : `<div class="plb"><div class="plp"><b>${esc(priceTxt())}</b><small>${t('p.plUnit')}</small></div>${PLAN.buy ? `<a class="go big" href="${esc(PLAN.buy)}" target="_blank" rel="noopener">${t('p.plBuy')}</a>` : `<p class="set-d">${t('p.plSoon')}</p>`}<button class="${PLAN.buy ? 'q' : 'q'} big" data-a="code">${ic('key')}${t('p.plCode')}</button></div>`;
-  const L1 = openSheet(t('appName'), `<div class="pls ${LIC.st}">${ic(paid ? 'check' : LIC.st === 'trial' ? 'gift' : 'lock')}<div><b>${esc(licLine())}</b><span>${t(paid ? 'p.plPaidD' : LIC.st === 'trial' ? 'p.plTrialD' : 'p.plEndD')}</span></div></div>${k >= 0 && !has() ? `<p class="plw">${t('p.plNeed', {x: t(PLUS_F[k][1])})}</p>` : ''}${buy}
+  const buy = paid ? '' : `<div class="plb"><div class="plp"><b>${esc(priceTxt())}</b><small>${t('p.plUnit')}</small></div>${PLAN.buy ? `<a class="go big" href="${esc(PLAN.buy)}" target="_blank" rel="noopener">${t('p.plBuy')}</a>` : `<p class="set-d">${t('p.plSoon')}</p>`}<button class="q big" data-a="code">${ic('key')}${t('p.plCode')}</button></div>`;
+  const L1 = openSheet(t('appName'), `<div class="pls ${LIC.st}">${ic(paid ? 'check' : LIC.late ? 'clock' : LIC.st === 'trial' ? 'gift' : 'lock')}<div><b>${esc(licLine())}</b><span>${t(LIC.st === 'paid' ? 'p.plPaidD' : LIC.st === 'trial' ? 'p.plTrialD' : 'p.plEndD')}</span></div></div>${paid && lic0.c ? `<div class="plc"><p class="set-d">${t('p.plShowD')}</p><button class="q" data-a="show">${ic('eye')}${t('p.plShow')}</button></div>` : ''}${k >= 0 && !has() ? `<p class="plw">${t('p.plNeed', {x: t(PLUS_F[k][1])})}</p>` : ''}${buy}
     <h3>${t(paid ? 'p.plF1' : 'p.plF')}</h3><ul class="plf">${PLUS_F.map(([i, x], n) => `<li class="${n === k && !has() ? 'on' : ''}">${ic(i)}<div><b>${t(x)}</b><span>${t(x + '.d')}</span></div></li>`).join('')}</ul><p class="set-d">${t('p.plKeep')}</p><p class="pll">${[link(PLAN.terms, t('p.plTerms')), link(PLAN.privacy, t('p.plPriv')), link(PLAN.law, t('p.plLaw'))].filter(Boolean).join('')}${PLAN.contact ? `<span>${t('p.plAsk')} ${esc(PLAN.contact)}</span>` : ''}${LIC.id ? `<span>${t('p.plId')} ${esc(LIC.id)}</span><button class="tx" data-a="drop">${t('p.plDrop')}</button>` : ''}</p>`, {cls: 'plan'});
-  L1.box.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'code') { L1.close(); openCode(); } if (a === 'drop' && await askBox(t('p.plDropQ'), {ok: t('p.plDrop')})) { licDrop(); L1.close(); licUi(); } });
+  L1.box.addEventListener('click', async e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'code') { L1.close(); openCode(); } if (a === 'show') L1.box.querySelector('.plc').innerHTML = `<b class="n">${Codes.fmt(lic0.c)}</b><button class="q" data-a="copy">${ic('copy')}${t('p.copy')}</button>`; if (a === 'copy') copyTxt(Codes.fmt(lic0.c)); if (a === 'drop' && await askBox(t('p.plDropQ'), {ok: t('p.plDrop')})) { licDrop(); L1.close(); licUi(); } });
 }
-const CODE_NG = {none: 'p.cdNone', nokey: 'p.cdKey', old: 'p.cdOld', bad: 'p.cdBad', stop: 'p.cdStop', end: 'p.cdEnd'};
-async function codeUse(txt) { const r = await licSet(txt); if (!r.ok) return t(CODE_NG[r.why] || 'p.cdBad'); licUi(); layers.slice().forEach(x => x.close()); openSheet(t('p.cdOkT'), `<div class="fbok">${ic('check')}<b>${esc(t('p.cdOk', {c: LIC.name || t('appName')}))}</b><p>${esc(t('p.cdTill', {d: new Date(LIC.until).toLocaleDateString(LOCALE[L], {year: 'numeric', month: 'long', day: 'numeric'})}))}</p></div>`, {cls: 'help', foot: `<button class="go" data-x>${t('a.done')}</button>`}); return ''; }
+const copyTxt = async (s, say = 'p.copied') => { try { await navigator.clipboard.writeText(s); } catch { const x = el('', ''); x.innerHTML = '<textarea style="position:fixed;opacity:0"></textarea>'; document.body.append(x); x.firstChild.value = s; x.firstChild.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} x.remove(); if (!ok) return toast(t('p.copyNg'), 5000); } toast(t(say)); };
+const CODE_NG = {none: 'p.cdNone', typo: 'p.cdTypo', net: 'p.cdNet', old: 'p.cdOld', bad: 'p.cdBad', stop: 'p.cdStop', end: 'p.cdEnd'};
+async function codeUse(txt, wait = 0) {
+  const r = await licSet(txt); if (!r.ok) return t(CODE_NG[r.why] || 'p.cdBad'); if (wait) await new Promise(x => setTimeout(x, wait)); licUi(); layers.slice().forEach(x => x.close());
+  openSheet(t('p.cdOkT'), `<div class="fbok">${ic('check')}<b>${esc(t('p.cdOk'))}</b><p>${esc(LIC.u === 'ever' ? t('p.cdEver') : LIC.until ? t('p.cdTill', {d: ymdName(LIC.until)}) : t('p.cdOpen'))}</p></div>`, {cls: 'help', foot: `<button class="go" data-x>${t('a.done')}</button>`}); return '';
+}
+/* ========== 利用コードを入れるテンキー ==========
+   スマホの文字入力は出さない。上の板は小さなリンクで、1けた入れるごとに、フェンスの線が1周に近づく。
+   キーは氷。押すと、エッジの跡が1本ついて残る */
+const KP_CUT = ['M-4 44C22 52 66 40 104 14', 'M-4 18C30 8 74 26 104 50', 'M18 66C30 36 60 18 104 26', 'M-4 34C34 22 62 30 84 66', 'M30 -6C34 26 60 46 104 48', 'M-4 52C18 24 48 12 72 -6'];
 function openCode() {
-  const L1 = openSheet(t('p.plCode'), `<p class="mut">${t('p.cdD')}</p><textarea id="cdT" rows="5" autofocus spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="OBP1."></textarea><p class="bkmsg err" id="cdM" role="alert"></p>`, {cls: 'help', foot: `<button class="q" data-x>${t('a.cancel')}</button><button class="go" data-ok>${t('p.cdGo')}</button>`}), T0 = L1.box.querySelector('#cdT');
-  const go = async () => { const m = await codeUse(T0.value); const x = document.getElementById('cdM'); if (x) x.textContent = m; }; L1.box.querySelector('[data-ok]').onclick = go; T0.onpaste = () => setTimeout(() => { if (codeOf(T0.value)) go(); }, 60);
+  let v = Array(16).fill(''), st = '', hold = null; const at = () => v.indexOf(''), clip = self === top && !!navigator.clipboard?.readText;
+  const key = (k, h, i, lab) => `<button class="kk${/\d/.test(k) ? '' : ' fn'}" data-k="${k}"${lab ? ` aria-label="${esc(lab)}"` : ''}><svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">${[0, 2, 4].map(d => `<path pathLength="1" d="${KP_CUT[(i + d) % 6]}"/>`).join('')}</svg><span>${h}</span></button>`;
+  const L1 = openSheet(t('p.plCode'), `<p class="mut kpd">${t('p.cdD')}</p>
+    <div class="kps"><svg class="kpr" aria-hidden="true"><path/><path/></svg><div class="kpg">${[0, 1, 2, 3].map(g => `${g ? '<s></s>' : ''}<button class="kg" data-g="${g}">${'<i></i>'.repeat(4)}</button>`).join('')}</div><p class="kpm" role="status" aria-live="polite"></p></div>
+    <div class="kpb">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => key(k, k, k)).join('')}${clip ? key('p', `${ic('paste')}<small>${t('p.cdPaste')}</small>`, 1, t('p.cdPaste')) : '<i></i>'}${key(0, 0, 0)}${key('b', `${ic('bksp')}<small>${t('p.cdBk')}</small>`, 3, t('p.cdBk'))}</div>`, {cls: 'codes', onClose: () => { document.removeEventListener('keydown', kd, true); document.removeEventListener('paste', ps, true); up(); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('blur', up); }}), b = L1.box, S0 = b.querySelector('.kps'), msg = b.querySelector('.kpm'), ring = b.querySelectorAll('.kpr path'), slots = [...b.querySelectorAll('.kg i')];
+  const say = (s, cls = '') => { st = cls; S0.className = 'kps ' + cls; msg.textContent = s; };
+  const draw = () => { const n = v.filter(Boolean).length, a = at(); slots.forEach((e, i) => { e.textContent = v[i]; e.classList.toggle('at', i === a); }); b.querySelectorAll('.kg').forEach((g, i) => { const s = v.slice(i * 4, i * 4 + 4).join(''); g.setAttribute('aria-label', t('p.cdG', {n: i + 1, v: s ? [...s].join(' ') : t('p.cdG0')})); }); b.querySelectorAll('.kpg s').forEach((x, i) => x.classList.toggle('on', v.slice(i * 4, i * 4 + 4).every(Boolean))); ring[1].style.strokeDasharray = `${n} 16`; if (st !== 'ng') msg.textContent = n ? t('p.cdLeft', {n: 16 - n}) : t('p.cdHint'); };
+  const go = async () => { say(t('p.cdWait'), 'wait'); const e = await codeUse(v.join(''), 620); if (!layers.includes(L1)) return; if (e) { say(e, 'ng'); try { navigator.vibrate?.([40, 50, 40]); } catch {} } };
+  const put = k => {
+    if (st === 'wait' || st === 'ok') return;
+    if (k === 'b') { const a = at(), i = (a < 0 ? 16 : a) - 1; if (st === 'ng') say(''); if (i >= 0) v[i] = ''; return draw(); }
+    if (k === 'p') return navigator.clipboard.readText().then(fill).catch(() => say(t('p.cdNoP'), 'ng'));
+    const a = at(); if (a < 0) return; if (st === 'ng') say(''); v[a] = k; draw(); if (at() < 0) go();
+  };
+  const fill = txt => { if (st === 'wait') return; const c = Codes.find(txt); if (!c) return say(t('p.cdNone'), 'ng'); say(''); v = [...c]; draw(); go(); };
+  const hit = k => { const e = b.querySelector(`.kk[data-k="${k}"]`); if (!e) return; const c = [...e.querySelectorAll('path')], n = (e.dataset.n = (+e.dataset.n || 0) + 1) - 1, x = c[n % 3]; c.forEach(y => y.classList.remove('now')); x.classList.remove('on'); void x.getBoundingClientRect(); x.classList.add('on', 'now'); e.classList.add('dn'); setTimeout(() => e.classList.remove('dn'), 110); try { navigator.vibrate?.(8); } catch {} };
+  const pad = b.querySelector('.kpb'); // 指がかさなっても取りこぼさないよう、離したときではなく、触れたときに入れる
+  pad.onpointerdown = e => { const x = e.target.closest('.kk'); if (!x || e.button) return; const k = x.dataset.k; if (k === 'p') return; e.preventDefault(); hit(k); put(k); if (k === 'b') { clearInterval(hold); const t0 = Date.now(); hold = setInterval(() => { if (Date.now() - t0 > 450) put('b'); }, 90); } };
+  const up = () => clearInterval(hold); addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', up);
+  pad.onclick = e => { const x = e.target.closest('.kk'); if (x && (x.dataset.k === 'p' || !e.detail)) { hit(x.dataset.k); put(x.dataset.k); } }; // 貼りつけと、キーボードや読み上げからの操作
+  b.querySelector('.kpg').onclick = e => { const g = e.target.closest('.kg'); if (!g || st === 'wait') return; const i = g.dataset.g * 4; if (!v.slice(i, i + 4).some(Boolean)) return; if (st === 'ng') say(''); for (let k = i; k < i + 4; k++) v[k] = ''; draw(); };
+  const kd = e => { if (layers.at(-1) !== L1 || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.normalize('NFKC'); if (/^\d$/.test(k)) { e.preventDefault(); e.stopPropagation(); hit(k); put(k); } else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); e.stopPropagation(); hit('b'); put('b'); } };
+  const ps = e => { if (layers.at(-1) !== L1) return; e.preventDefault(); fill(e.clipboardData?.getData('text')); }; document.addEventListener('keydown', kd, true); document.addEventListener('paste', ps, true);
+  const w = S0.clientWidth, h = S0.clientHeight, p = 4, R = Math.min(h * 0.4, 58), W = w - p * 2, H = h - p * 2, d = `M${w / 2} ${p}H${p + W - R}a${R} ${R} 0 0 1 ${R} ${R}V${p + H - R}a${R} ${R} 0 0 1 ${-R} ${R}H${p + R}a${R} ${R} 0 0 1 ${-R} ${-R}V${p + R}a${R} ${R} 0 0 1 ${R} ${-R}Z`;
+  ring.forEach(x => { x.setAttribute('d', d); x.setAttribute('pathLength', '16'); }); S0.style.borderRadius = R + p + 'px'; draw();
 }
-// 案内メールのリンク(…/#k=OBP1.…)から開いたとき
+// 案内メールのリンク(…/#k=16けたの数字)から開いたとき
 async function licFromLink() { const m = /^#k=(.+)$/.exec(decodeURIComponent(location.hash || '')); if (!m) return; history.replaceState(null, '', location.pathname + location.search); const e = await codeUse(m[1]); if (e) toast(e, 7000); }
 addEventListener('hashchange', licFromLink);
 function openHi() { // おとばこ・αを使っていた人が、はじめて開いたとき
