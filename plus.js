@@ -16,7 +16,7 @@ const avatar = (s, cls = '') => `<i class="av ${cls}" style="--c:${colOf(s)}" ar
 async function colorAll() {
   const a = skaters.filter(s => plusOf(s).c == null).sort((x, y) => x.id < y.id ? -1 : 1); if (!a.length) return;
   for (const s of a) s.plus = {...s.plus, c: freeCol()};
-  await txm(['skaters'], 'readwrite', ss => { a.forEach(s => ss.put(s)); }).catch(() => {});
+  await txm(['skaters'], 'readwrite', ss => { a.forEach(s => skPut(ss, s)); }).catch(() => {});
 }
 function freeCol() { const n = COLS.map((_, i) => skaters.filter(s => plusOf(s).c === i).length); return n.indexOf(Math.min(...n)); }
 
@@ -314,6 +314,27 @@ async function orderCanvas(p) {
 }
 // 下見(ほかのページの中に埋めこまれた画面)では、保存・印刷・録音・別の画面を開くことができない。だまって失敗しないよう、そう伝える
 const pvStop = () => self !== top && (toast(t('p.pvNo'), 7000), true);
+
+/* ========== おとばこノート(保護者向けアプリ)の「クラブの受付」==========
+   受付は、同じブラウザの同じ入れ物に、スケーター・曲・出欠を書き足す。plus は、画面に戻ったときに読み直す(syncShared と attSync)
+   受付の置き場所を変えるときは、下の1行だけ直す */
+const NOTE_URL = 'https://satoki0912.github.io/OtobakoNote/club.html';
+const noteBox = (msg, go) => new Promise(res => { const L1 = openLayer('ask', `<p>${esc(msg).replace(/\n/g, '<br>')}</p><div class="sf"><button class="q" data-x>${t('close')}</button><button class="pri" data-go autofocus>${t('nt.open')}</button></div>`, {back: 'mid', onClose: v => { res(); if (v) go(); }}); L1.box.querySelector('[data-go]').onclick = () => L1.close(true); });
+// とうろくファイルを、まちがえてこちらに入れたとき
+const noteFile = () => noteBox(t('nt.file'), openNote);
+function openNote() { // 曲を流しているあいだ(曲と曲の間・開始前・休憩も)と、ロック中は、開く前に確かめる
+  if (pvStop()) return; const on = isPlaying() || wantPlay || !!gapT || !!cdT || !!brk; if (on || locked()) noteBox(t(on ? 'nt.play' : 'nt.lock'), noteGo); else noteGo();
+}
+// ネットが無くても、前に開いたことがあれば、端末に残っているぶんで開ける
+const noteKept = async () => { try { return !!(await navigator.serviceWorker.getRegistration(NOTE_URL))?.active && !!(await caches.match(NOTE_URL, {ignoreSearch: true})); } catch { return false; } };
+async function noteGo() {
+  const off = () => toast(t('nt.off'), 7000); if (!navigator.onLine && !(await noteKept())) return off();
+  const w = isIOS && navigator.standalone ? null : window.open(NOTE_URL + '#', 'otobakoNote'); // もう開いていれば、その画面に移るだけ(# を付けると、書きかけの文が消えない)
+  if (!w) { const a = document.createElement('a'); a.href = NOTE_URL; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); } if (!navigator.onLine) return;
+  try { await fetch(NOTE_URL, {method: 'HEAD', mode: 'no-cors', cache: 'no-store'}); } catch { // Wi-Fi にはつながっていても、ネットに出られないとき
+    let ok = false; try { ok = w.location.pathname.endsWith('.html') && w.document.readyState !== 'loading'; } catch {} if (ok || await noteKept()) return; try { w?.close(); } catch {} off();
+  }
+}
 async function shareSheet(cv, name) {
   const blob = await new Promise(r => cv.toBlob(r, 'image/png')), file = new File([blob], name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.png', {type: 'image/png'}), u = URL.createObjectURL(blob); let can = false; try { can = !!navigator.canShare?.({files: [file]}); } catch {}
   const L1 = openSheet(t('p.shT'), `<img class="shi" src="${u}" alt="${esc(name)}"><p class="set-d">${t('p.shD')}</p>`, {cls: 'share', foot: `<button class="q" data-a="print">${ic('print')}${t('p.print')}</button><button class="${can ? 'q' : 'go'}" data-a="save">${ic('backup')}${t('p.save')}</button>${can ? `<button class="go" data-a="send">${ic('share')}${t('p.send')}</button>` : ''}`, onClose: () => setTimeout(() => URL.revokeObjectURL(u), 60000)});

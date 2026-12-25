@@ -1,7 +1,7 @@
 // おとばこplus 中核(データ・再生・取り込み・バックアップ・変換)。画面は ui.js、plusだけの機能は plus.js
 'use strict';
 const $ = id => document.getElementById(id);
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 
 /* ========== 設定 ==========
    項目の名前は「おとばこ」「おとばこα」と同じ。バックアップをどの版でも読めるように、使わない項目(skin など)も消さずに持っておく */
@@ -151,7 +151,8 @@ const P = {
   loop:'<path d="M7 7.500h9a4 4 0 0 1 4 4M17 16.500H8a4 4 0 0 1-4-4"/><path d="m13.500 4.500 3 3-3 3M10.500 13.500l-3 3 3 3"/>',
   fwd10:'<path d="M18.800 8.700A8 8 0 1 0 20 13"/><path d="M19.400 4.200v5h-5"/><path style="stroke-width:1.7" d="M9.300 11v5.200M12.400 12.600a1.600 1.600 0 0 1 3.200 0v2a1.600 1.600 0 0 1-3.200 0z"/>',
   minus:'<path d="M5 12h14"/>', menu:'<path d="M4.500 7h15M4.500 12h15M4.500 17h15"/>',
-  cross:'<path d="M12 4.500v15M4.500 12h15"/>'
+  cross:'<path d="M12 4.500v15M4.500 12h15"/>',
+  desk:'<path d="M5 17.200a7 7 0 0 1 14 0z"/><path d="M3.500 20.500h17M12 10.200V7.300M9.800 6.500h4.400"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${(P[n] || '').replace(/class="f"/g,'style="fill:currentColor;stroke:none"')}</svg>`;
 
@@ -244,7 +245,9 @@ async function txm(stores, mode, fn) {
   }
 }
 const getAll = s => tx(s, 'readonly', st => st.getAll());
-const put = (s, v, k) => tx(s, 'readwrite', st => { st.put(v, k); });
+// スケーターを書く。plus.fam(おとばこノートの、子どもの番号)は、この画面を開いているあいだに「クラブの受付」が付けることがあるので、いま保存してあるものを必ず残す
+const skPut = (ss, s) => { ss.get(s.id).onsuccess = e => { const f = e.target.result?.plus?.fam; if (f && s.plus?.fam !== f) s.plus = {...s.plus, fam: f}; ss.put(s); }; };
+const put = (s, v, k) => tx(s, 'readwrite', st => { s === 'skaters' ? skPut(st, v) : st.put(v, k); });
 const del = (s, k) => tx(s, 'readwrite', st => { st.delete(k); });
 const getOne = (s, k) => tx(s, 'readonly', st => st.get(k));
 
@@ -294,7 +297,7 @@ async function repairData() {
     const ids = (p.ids || []).filter(e => typeof e === 'string' && e.startsWith('s:') ? sset.has(e.slice(2)) : tset.has(e));
     if (ids.length !== (p.ids || []).length) fixPl.push({...p, ids});
   }
-  await txm(['files', 'skaters', 'playlists'], 'readwrite', (fs, ss, ps) => { orphans.forEach(k => fs.delete(k)); fixSk.forEach(x => ss.put(x)); fixPl.forEach(x => ps.put(x)); });
+  await txm(['files', 'skaters', 'playlists'], 'readwrite', (fs, ss, ps) => { orphans.forEach(k => fs.delete(k)); fixSk.forEach(x => skPut(ss, x)); fixPl.forEach(x => ps.put(x)); });
   for (const f of fixSk) Object.assign(skById(f.id) || {}, f);
   for (const f of fixPl) { const p = pls.find(x => x.id === f.id); if (p) p.ids = f.ids; }
   logErr('db', 'repaired', `${orphans.length}/${fixSk.length}/${fixPl.length}`);
@@ -479,10 +482,13 @@ function importFiles(list, opt = {}) {
 }
 let impBusy = 0;
 async function importCore(list, opt) { impBusy++; try { return await importRun(list, opt); } finally { impBusy--; } }
+// おとばこノートのファイルか(名前は「とうろく_名前.otonote」か「.otonote.txt」、中身の先頭は OTNK)
+const isNote = async f => /\.otonote(\W|$)/i.test(f.name) || f.size > 8 && (!f.type || /^(text\/plain|application\/octet-stream)$/.test(f.type)) && new TextDecoder().decode(await f.slice(0, 4).arrayBuffer().catch(() => new ArrayBuffer(0))) === 'OTNK';
 async function importRun(list, opt) {
   const res = {added: [], skipped: 0, failed: [], warn: [], cancelled: false};
   if (guard()) return res;
   const files = [...list].filter(f => f.type.startsWith('audio/') || AUDIO_EXT.test(f.name));
+  const au1 = new Set(files); for (const f of list) if (!au1.has(f) && await isNote(f)) { const p = noteFile(); if (!files.length) return res; await p; break; } // 案内だけを出す。曲もいっしょなら、曲は取り込む
   const bk = !files.length && [...list].find(f => /\.otobako/i.test(f.name)); if (bk) { openSettings('backup'); bkRestore(bk); return res; }
   if (!files.length) { if (!opt.quiet) toast(t('noAudio')); return res; }
   impStop = false;
@@ -1225,7 +1231,11 @@ async function replaceAll(src) {
     }
     const recs = []; for (const f of over) { if (bkStop) throw 'stop'; bkProg(t('a.writing', {n: ++i, m: todo.length}), i / todo.length); recs.push({id: f.id, blob: await piece(f)}); }
     bkProg(t('bk.writing'), 1);
+    const kept = src.skaters || [], fams = new Set(kept.map(x => x.plus?.fam).filter(Boolean)), kvs = new Set((src.kv || []).map(x => x[0]));
     await txm(Object.keys(STORES), 'readwrite', (ts, fs, ps, ss, kv) => {
+      // おとばこノートとのつながり(スケーターの plus.fam と、クラブの番号 note.club)は、それが入っていない古いバックアップを戻しても、いまのものを残す
+      ss.getAll().onsuccess = e => { for (const o of e.target.result) { const f = o.plus?.fam, n = f && !fams.has(f) && kept.find(x => x.id === o.id); if (n && !n.plus?.fam) ss.put({...n, plus: {...n.plus, fam: f}}); } };
+      const nr = IDBKeyRange.bound('note.', 'note/', false, true), nk = kv.getAllKeys(nr); kv.getAll(nr).onsuccess = e => e.target.result.forEach((v, i) => { if (!kvs.has(nk.result[i])) kv.put(v, nk.result[i]); });
       ts.clear(); ps.clear(); ss.clear(); kv.clear(); keys.filter(k => !size.has(k)).forEach(k => fs.delete(k));
       trs.forEach(x => ts.put(x)); recs.forEach(x => fs.put(x));
       (src.playlists || []).forEach(x => ps.put(x)); (src.skaters || []).forEach(x => ss.put(x));

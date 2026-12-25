@@ -15,37 +15,116 @@ const dd = k => k.slice(0, 10), attDay0 = () => dayOf(Date.now()), attKey = (k, 
 const tbOf = (tid = attT) => tid ? TB.list.find(x => x.id === tid) : TB.main, tbNm = (tid = attT) => tbOf(tid)?.n || t(tid ? 'at.t' : 'at.main'), tbIdsAll = () => ['', ...TB.list.map(x => x.id)], attAny = () => TB.list.length > 0 || Object.keys(TB.gs).length > 0;
 const tbFix = o => { o = o && typeof o === 'object' ? o : {}; return {main: o.main || {}, list: Array.isArray(o.list) ? o.list.filter(x => x?.id) : [], gs: o.gs || {}, al: o.al || {}}; };
 
-/* ========== 読む・保存する ========== */
+/* ========== 読む・保存する ==========
+   出欠は、この画面のほかに、おとばこノートの「クラブの受付」や、別の窓からも書かれる。それを古い内容で消さないように、
+   ・書くのは、変えた人・変えた項目だけ(attPend)。いちばん新しい中身を読んで、当てて、書くまでを、1回のまとまりで行う
+   ・書き終わったときと、画面に戻ったとき(attSync)に、保存してある中身を画面の中身にする。まだ書いていない変更は、その上に重ねる */
+const TBK = 'plus.att.tb', DT = ['t', 'f', 'e'];
+const attDays = c => { const N = {}; for (const k in c || {}) if (D8.test(k) && c[k] && typeof c[k] === 'object') N[k] = {...c[k], m: c[k].m || {}}; return N; };
 function attLoad(ym, tid = attT) { // はじめからある表は月ごと、作った表は1つにまとまっている
   const A = AD(tid), q = tid ? '*' : ym;
-  if (!A.ms.has(q)) A.ms.set(q, (async () => { const o = await getOne('kv', attKey(ym, tid)).catch(() => null); if (o && typeof o === 'object') for (const k in o) if (D8.test(k) && !A.d[k] && o[k] && typeof o[k] === 'object') A.d[k] = {...o[k], m: o[k].m || {}}; A.ok.add(q); })());
+  if (!A.ms.has(q)) A.ms.set(q, (async () => { const N = attDays(await getOne('kv', attKey(ym, tid)).catch(() => null)); for (const k in N) if (!A.d[k]) A.d[k] = N[k]; A.ok.add(q); })());
   return A.ms.get(q);
 }
-async function attInit() { TB = tbFix(await getOne('kv', 'plus.att.tb').catch(() => null)); if (attT && !tbOf()) attT = ''; const ym = attDay0().slice(0, 7); await Promise.all([...[-2, -1, 0, 1].map(i => attLoad(recYm(ym, i), '')), ...TB.list.map(x => attLoad(ym, x.id))]); }
+async function attInit() { TB = tbFix(await getOne('kv', TBK).catch(() => null)); if (attT && !tbOf()) attT = ''; const ym = attDay0().slice(0, 7); await Promise.all([...[-2, -1, 0, 1].map(i => attLoad(recYm(ym, i), '')), ...TB.list.map(x => attLoad(ym, x.id))]); }
 // いま見ている表に要るぶんを読む(いつもの曜日を知るために、前の月も)
 async function attNeed() { const ym = recM || attDay0().slice(0, 7); if (!attT) return Promise.all([-2, -1, 0, 1].map(i => attLoad(recYm(ym, i), ''))); await attLoad(ym); await Promise.all([...new Set(Object.keys(AD().d).map(k => k.slice(0, 7)))].map(m => runsLoad(m))); }
-let attQ = Promise.resolve(), attBusy = 0, attAt = 0, attErr = false;
+let attQ = Promise.resolve(), attBusy = 0, attAt = 0, attErr = false, attPend = [], tbPend = []; // attPend・tbPend:まだ書いていない変更
 const savedTxt = () => attBusy ? t('at.saving') : attErr ? t('saveFail') : attAt ? t('at.savedAt', {h: clock(new Date(attAt))}) : t('at.saved');
 function savedUi() { document.querySelectorAll('.tbn small').forEach(e => { e.className = attBusy ? 'ing' : attErr ? 'ng' : ''; e.innerHTML = (attBusy || attErr ? '' : ic('check')) + `<em>${esc(savedTxt())}</em>`; }); }
-const attWrite = f => { attBusy++; savedUi(); return attQ = attQ.then(f).then(() => { attAt = Date.now(); attErr = false; }, e => { attErr = true; dbFail(e); }).finally(() => { attBusy--; savedUi(); }); };
-// 画面を先に変えて、順番に保存する。書くのは変えた日だけ。読んで、変えて、書くのを1回の書き込みにまとめて、別の窓で同時に変えたものを消さない
-const attEdit = (key, f) => attWrite(() => tx('kv', 'readwrite', st => { st.get(key).onsuccess = e => { st.put(f(e.target.result), key); }; }));
-const attSave = (k, tid = attT) => attEdit(attKey(k, tid), c => { c = c || {}; const o = AD(tid).d[k]; if (o) c[k] = o; else delete c[k]; return c; });
-function attPut(k, f, tid = attT) {
-  if (!attOk(k, tid)) return attLoad(k.slice(0, 7), tid).then(() => attPut(k, f, tid)); // まだ読んでいない月を、空のまま上書きしない
-  const D = AD(tid).d; attNote(k, tid); const o = {t: '', f: '', e: '', m: {}, ...structuredClone(D[k] || {})}; f(o);
-  for (const i in o.m) if (!o.m[i]) delete o.m[i]; else { const p = pOf(i); if (p) (o.nm = o.nm || {})[i] = p.n; }
-  for (const q of ['x', 'nm']) if (o[q]) { for (const i in o[q]) if (!o[q][i] || q === 'nm' && !o.m[i] && !o.x?.[i]) delete o[q][i]; if (!Object.keys(o[q]).length) delete o[q]; }
-  if (!o.off) delete o.off; D[k] = o; return attSave(k, tid);
+// 書けなかった変更は残しておき、つぎに書くときに、もう一度書く。still:「保存ずみ」の表示を動かさない
+const attWrite = (f, still) => { if (!still) { attBusy++; savedUi(); } return attQ = attQ.then(f).then(() => { if (!still) attAt = Date.now(); attErr = attBusy < 2 && attPend.length + tbPend.length > 0; }, e => { attErr = true; dbFail(e); }).finally(() => { if (!still) attBusy--; savedUi(); }); };
+
+/* 1つの変更 = {k:日, tid:表, ch:[{q:'m'|'x'|'t'|'f'|'e'|'demo', i:人, was:見えていた値, to:新しい値}], nm:{人:名前}}
+     mk:新しい日 / on:表から消した日を、また出す / if:見えていたときのままのものだけ変える(まとめて変更) / del:日ごと消す / back:元に戻す、もとの変更
+   当てたときに変わったことは r に残しておく。元に戻すときは、それだけを戻す */
+const dyV = (o, c) => (c.i ? o?.[c.q]?.[c.i] : o?.[c.q]) || '', dyMore = (o, w) => ['m', 'x'].some(q => Object.keys(o?.[q] || {}).some(i => o[q][i] && o[q][i] !== w?.[q]?.[i])); // dyMore:o に、w には無い(ちがう)しるしかひとことがある
+function dyS(o, c, v, n) {
+  if (!c.i) { if (v || DT.includes(c.q)) o[c.q] = v; else delete o[c.q]; return; } if (v) (o[c.q] = o[c.q] || {})[c.i] = v; else if (o[c.q]) delete o[c.q][c.i];
+  if (o.m?.[c.i] || o.x?.[c.i]) { if (n) (o.nm = o.nm || {})[c.i] = n; } else if (o.nm) delete o.nm[c.i]; // 名前の控えは、しるしかひとことのある人だけ
 }
-function attDrop(k, tid = attT) { attNote(k, tid); delete AD(tid).d[k]; return attSave(k, tid); }
-// 表の一覧と、登録していない人。読み直した最新のものに、同じ変更を当ててから書く
-function tbPut(f) { f(TB); return attEdit('plus.att.tb', v => { const c = tbFix(v); f(c); return c; }); }
-// 元に戻す。1回の操作で変わった日の、前の中身をとっておく
-let attOp = null; const attUn = [];
-function attNote(k, tid) { const q = tid + '|' + k; if (attOp && !attOp.has(q)) attOp.set(q, AD(tid).d[k] ? structuredClone(AD(tid).d[k]) : null); }
-function attStep(f) { if (attOp) return f(); attOp = new Map(); try { f(); } finally { const m = attOp; attOp = null; if (m.size) { attUn.push(m); if (attUn.length > 80) attUn.shift(); } } }
-function attUndo() { const m = attUn.pop(); if (!m) return; for (const [q, was] of m) { const i = q.indexOf('|'), tid = q.slice(0, i), k = q.slice(i + 1); if (was) AD(tid).d[k] = was; else delete AD(tid).d[k]; attSave(k, tid); } attAll(); }
+const dyT = o => { for (const q of ['x', 'nm']) if (o[q] && !Object.keys(o[q]).length) delete o[q]; o.m = o.m || {}; };
+// 変更 p を、日の入れ物 D に当てる。D は、保存してある中身か、画面の中身。何か変わったら true
+function attHit(D, p) {
+  if (p.back) return attBack(D, p.back); const k = p.k, r = p.r = {ch: []}; let o = D[k];
+  if (p.del) { // 画面に見えていなかった出欠があるときは、消さない
+    if (dyMore(o, p.was)) { r.no = 1; return false; }
+    r.o = structuredClone(o && !o.off ? o : p.was); if (p.off) D[k] = {m: {}, off: 1}; else delete D[k]; return true;
+  }
+  const l = p.ch.filter(c => !p.if || dyV(o, c) === c.was); if (!o) { if (!p.mk && !l.some(c => c.to)) return false; o = D[k] = {t: p.tm?.[0] || '', f: p.tm?.[1] || '', e: p.tm?.[2] || '', m: {}}; r.mk = 1; }
+  const off = o.off && (p.on || l.some(c => c.to)) && structuredClone(o); // 表から消してあった日が、また出るとき
+  for (const c of l) { r.ch.push({...c, pr: dyV(o, c)}); dyS(o, c, c.to, p.nm?.[c.i]); } if (off) { r.off = off; delete o.off; DT.forEach((q, i) => { if (!o[q]) o[q] = p.tm?.[i] || ''; }); } dyT(o); return !!(l.length || r.mk || r.off);
+}
+// 変更 q を元に戻す。そのあとで書かれた分(ほかの人のしるしや、同じ人の新しいしるし)は、そのまま残す
+function attBack(D, q) {
+  const k = q.k, r = q.r; let o = D[k]; if (!r || r.no) return false;
+  if (q.del) {
+    if (!r.o) { if (!o?.off || dyMore(o)) return false; delete D[k]; return true; } if (!o || o.off && !dyMore(o)) { D[k] = structuredClone(r.o); return true; }
+    for (const f of DT) if (!o[f] && r.o[f]) o[f] = r.o[f]; for (const g of ['m', 'x']) for (const i in r.o[g] || {}) if (!o[g]?.[i]) dyS(o, {q: g, i}, r.o[g][i], r.o.nm?.[i]); delete o.off; dyT(o); return true;
+  }
+  if (!o) return false; const undo = l => l.forEach(c => { if (dyV(o, c) === c.to) dyS(o, c, c.pr, q.nm?.[c.i]); }); undo(r.ch.filter(c => c.i)); dyT(o); if (!r.mk && !r.off) { undo(r.ch.filter(c => !c.i)); return true; }
+  if (dyMore(o, r.off)) return true; if (r.off) D[k] = structuredClone(r.off); else delete D[k]; return true; // この変更で出した日でも、ほかの人の分が書かれていたら、日ごと残す
+}
+function attSend(p) { p.key = attKey(p.k, p.tid); attHit(AD(p.tid).d, p); attPend.push(p); if (attOp && !p.back && !p.own) attOp.push(p); return attFlush(p.own); }
+// まだ書いていない変更を、まとめて書く。途中で失敗したら、どの日も書かれない
+const attFlush = still => attWrite(async () => {
+  const P = attPend.slice(), out = new Map(); if (!P.length) return;
+  await tx('kv', 'readwrite', st => { for (const key of new Set(P.map(p => p.key))) st.get(key).onsuccess = e => { const v = e.target.result, c = v && typeof v === 'object' ? v : {}; if (P.filter(p => p.key === key && attHit(c, p)).length) st.put(c, key); out.set(key, c); }; });
+  attPend = attPend.filter(p => !P.includes(p)); const no = P.filter(p => p.del && p.r.no);
+  if (no.length) { for (let i = attUn.length; i--;) { const m = attUn[i]; for (const p of no) if (m.includes(p)) m.splice(m.indexOf(p), 1); if (!m.length) attUn.splice(i, 1); }
+    if (no.at(-1).tid === attT) attD = no.at(-1).k; toast(t('at.delNo', {d: mdName(dd(no.at(-1).k))}), 7000); } if (attTake(out)) attShow();
+}, still);
+// 出欠を変える。f に、その日の中身の写しを渡す。前とちがうところだけを書く
+function attPut(k, f, tid = attT, o = {}) {
+  if (!attOk(k, tid)) return attLoad(k.slice(0, 7), tid).then(() => attPut(k, f, tid, o)); // まだ読んでいない月は、読んでから
+  const a = AD(tid).d[k], b = {t: '', f: '', e: '', m: {}, ...structuredClone(a || {})}, ch = [], nm = {}; f(b);
+  for (const q of ['m', 'x']) for (const i of new Set([...Object.keys(a?.[q] || {}), ...Object.keys(b[q] || {})])) { const was = a?.[q]?.[i] || '', to = b[q]?.[i] || ''; if (was !== to) { ch.push({q, i, was, to}); nm[i] = pOf(i)?.n || b.nm?.[i] || a?.nm?.[i] || ''; } }
+  for (const q of [...DT, 'demo']) if ((a?.[q] || '') !== (b[q] || '')) ch.push({q, was: a?.[q] || '', to: b[q] || ''});
+  const on = !b.off && (!a || !!a.off); if (a && !on && !ch.length) return attQ; return attSend({k, tid, ch, nm, mk: !a, on, tm: DT.map(q => b[q] || ''), ...o});
+}
+const attDrop = (k, tid = attT, off) => { const a = AD(tid).d[k]; return attSend({k, tid, del: 1, off, was: a ? structuredClone(a) : null}); };
+// 表の一覧と、登録していない人。最新のものに、同じ変更を当ててから書く
+function tbPut(f) {
+  f(TB); tbPend.push(f); return attWrite(async () => {
+    const P = tbPend.slice(); let c; if (!P.length) return; await tx('kv', 'readwrite', st => { st.get(TBK).onsuccess = e => { c = tbFix(e.target.result); P.forEach(f => f(c)); st.put(c, TBK); }; });
+    tbPend = tbPend.filter(f => !P.includes(f)); if (attTake(new Map([[TBK, c]]))) attShow();
+  });
+}
+
+/* ========== ほかの画面で書かれた分を、とり入れる ========== */
+// 押しているあいだ・かな漢字の変換中・なぞっているあいだに表を描き直すと、いましていることが無くなる。画面の中身も表も変えずに、終わるまで待つ
+let ptDn = 0, ptUp = 0, attLt = 0, attRe = null, attFast = false;
+addEventListener('pointerdown', () => { ptDn = Date.now(); }, true); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { ptDn = 0; ptUp = Date.now(); }, true);
+const attHold = () => !!attPt || attCm && !!document.activeElement?.closest?.('.arw') || !!dg?.on || !!ptDn && Date.now() - ptDn < 4000 || Date.now() - ptUp < 120;
+const attLater = () => { clearTimeout(attLt); attLt = setTimeout(() => attHold() ? attLater() : attSync(), 160); };
+const same = (a, b) => { if (a === b) return true; if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false; const k = Object.keys(a); return k.length === Object.keys(b).length && k.every(x => same(a[x], b[x])); };
+// out:{鍵:保存してある中身}。画面の中身とちがっていたら、置き換えて true
+function attTake(out, now) {
+  const up = []; for (const [key, c] of out) {
+    if (key === TBK) { const n = tbFix(c); tbPend.forEach(f => f(n)); if (!same(n, TB)) up.push(() => { TB = n; }); continue; }
+    const tid = key.startsWith('plus.att.t.') ? key.slice(11) : '', A = AT.get(tid); if (!A) continue; const N = attDays(c), old = Object.keys(A.d).filter(k => tid || k.startsWith(key.slice(9))); for (const p of attPend) if (p.key === key) attHit(N, p);
+    if (old.length !== Object.keys(N).length || old.some(k => !same(A.d[k], N[k]))) up.push(() => { for (const k of old) delete A.d[k]; Object.assign(A.d, N); });
+  }
+  if (!up.length) return false; if (!now && attHold()) { attLater(); return false; } up.forEach(f => f()); return true;
+}
+// 画面に戻ったときに、読み込みずみの月と表を読み直す。書いている途中なら、書き終わってから読む。曲を流しているところには、さわらない
+function attSync(now) {
+  if (now) attFast = true; if (attPend.length + tbPend.length && !attBusy) { attFlush(); if (tbPend.length) tbPut(() => {}); }
+  return attRe = attRe || (attQ = attQ.then(async () => {
+    attRe = null; const go = attFast, out = new Map(), ks = [TBK]; attFast = false; for (const [tid, A] of AT) for (const q of A.ok) ks.push(attKey(q, tid));
+    await tx('kv', 'readonly', st => { for (const key of ks) st.get(key).onsuccess = e => { out.set(key, e.target.result); }; }); if (attTake(out, go)) attShow();
+  }).catch(e => { logErr('db', e, 'att'); }));
+}
+function attShow() {
+  TB.list.forEach(x => { if (!attOk('', x.id)) attLoad('', x.id); }); const a = document.activeElement, w = a?.matches?.('.arw input[data-w]') && [(a.closest('.attd') ? '.attd' : '#rec') + ` .arw input[data-w="${a.dataset.w}"]`, a.selectionStart, a.selectionEnd]; attAll(); undoUi();
+  if (w) { const i = document.querySelector(w[0]); i?.focus({preventScroll: true}); i?.setSelectionRange(w[1], w[2]); } // 書きかけの名前の、つづきが書けるように
+}
+
+// 元に戻す。1回の操作でした変更を、まとめて覚えておく
+let attOp = null; const attUn = [], attKeep = m => { if (m?.length) { attUn.push(m); if (attUn.length > 80) attUn.shift(); } };
+function attStep(f) { if (attOp) return f(); const m = attOp = []; try { f(); } finally { attOp = null; attKeep(m); } return m; }
+// op:知らせに出ている操作。無ければ、いちばん新しい操作
+function attUndo(op) { const i = op ? attUn.indexOf(op) : attUn.length - 1, m = i < 0 ? null : attUn.splice(i, 1)[0]; if (!m) return undoUi(); for (const p of m.slice().reverse()) if (!p.tid || tbOf(p.tid)) attSend({k: p.k, tid: p.tid, back: p}); attAll(); }
 
 /* ========== 曲を流した記録から、来ていた人を知る ========== */
 let ranK = '', ranM = new Map();
@@ -70,8 +149,8 @@ function attNow() {
   for (const tid of tbIdsAll()) { if (!attOk(d, tid)) { attLoad(d.slice(0, 7), tid).then(() => { if (view === 'prep') renderPrep(); }); continue; } const k = sesNow(sesOf(d, tid), tid); if (k) l.push([k, tid, attRan(k, tid), new Set(tbIds(tid))]); }
   return id => { for (const [k, tid, ran, inn] of l) if (inn.has(id)) { const v = attOf(k, id, tid, ran); if (v) return v; } return ''; };
 }
-// 欠席と聞いていた人が来て滑ったら、出席に変わる
-function attCame(id, at) { const d = dayOf(at); for (const tid of tbIdsAll()) { const k = sesPick(sesOf(d, tid), minOf(at, d), tid); if (k && DK(k, tid)?.m[id] === 'n' && (!tid || tbOf(tid).auto)) attPut(k, o => { delete o.m[id]; }, tid); } }
+// 欠席と聞いていた人が来て滑ったら、出席に変わる。まだ読み直していない欠席もあるので、保存してある中身のほうを見て決める
+function attCame(id, at) { const d = dayOf(at); for (const tid of tbIdsAll()) { const k = sesPick(sesOf(d, tid), minOf(at, d), tid); if (k && (!tid || tbOf(tid).auto)) attSend({k, tid, ch: [{q: 'm', i: id, was: 'n', to: ''}], if: 1, own: 1}); } }
 
 /* ========== 表にのっている人 ==========
    スケーターと、登録していない人(名前だけの人)。登録していない人をスケーターに登録しても番号は同じなので、しるしはそのまま残る */
@@ -100,8 +179,8 @@ function attAdd(txt, k) { // k:その日に来た人として足す
     const id = skaters.find(s => norm(s.name) === q)?.id || Object.keys(TB.gs).find(i => norm(TB.gs[i].n) === q); inn.push(id || 'g' + uid()); fresh.push([inn.at(-1), n, !id]);
   }
   const tid = attT; if (fresh.length) tbPut(r => { const T = tid ? r.list.find(x => x.id === tid) : r.main; if (!T) return; for (const [id, n, mk] of fresh) { if (mk) r.gs[id] = {n}; T.mem = [...(T.mem || []).filter(x => x !== id), id]; T.hid = (T.hid || []).filter(x => x !== id); } });
-  if (k) attStep(() => attPut(k, o => { delete o.off; for (const i of inn) if (!o.m[i]) o.m[i] = 'y'; }));
-  const back = () => { tbPut(r => { const T = tid ? r.list.find(x => x.id === tid) : r.main; for (const [id, , mk] of fresh) { if (T) T.mem = (T.mem || []).filter(x => x !== id); if (mk) delete r.gs[id]; } }); if (k) attUndo(); else attAll(); };
+  const op = k && attStep(() => attPut(k, o => { delete o.off; for (const i of inn) if (!o.m[i]) o.m[i] = 'y'; }, tid, {if: 1}));
+  const back = () => { tbPut(r => { const T = tid ? r.list.find(x => x.id === tid) : r.main; for (const [id, , mk] of fresh) { if (T) T.mem = (T.mem || []).filter(x => x !== id); if (mk) delete r.gs[id]; } }); if (k) attUndo(op); attAll(); };
   if (fresh.length) toast(t(fresh.length > 1 ? 'at.addedP' : 'at.addedP1', {n: fresh.length, a: fresh[0][1]}) + (dup.length ? '\n' + t('at.dupP', {a: dup.join('、')}) : ''), 4500, {label: t('a.undo'), run: back}); else if (!k) toast(t('at.dupP', {a: dup.join('、')}), 3500);
   return inn;
 }
@@ -149,7 +228,7 @@ function renderAtt() {
   const pens = nd && !noP ? `<div class="atk"><div class="pens" role="group" aria-label="${esc(t('at.pen'))}">${['y', 'l', 'n', 'x'].map(k => `<button data-pen="${k}" class="${k}${attPen === k ? ' on' : ''}" aria-pressed="${attPen === k}">${k === 'x' ? ic('bksp') : amk(k)}<span>${k === 'x' ? t('at.er') : atL(k)}</span></button>`).join('')}</div><p class="atn">${attPen ? t(matchMedia('(hover:hover)').matches ? 'at.penOn' : 'at.penOnT') : t('at.penD') + (attT && !tbOf().auto ? '' : t('at.dot') + t('at.auto'))}</p><button class="q sm atu" data-a="aundo" ${attUn.length ? '' : 'disabled'}>${ic('undo')}<span>${t('a.back')}</span></button></div>` : '';
   const g0 = attT ? next && dd(next) === t0 ? sesNow(sesOf(t0)) : next || M.days.at(-1) : sesOf(t0).length ? sesNow(sesOf(t0)) : t0;
   box.innerHTML = `<div class="vh">${recTabs()}<button class="tbn" data-a="tabs" aria-haspopup="menu"><span><b>${esc(tbNm())}</b><small></small></span>${ic('down')}</button><button class="q tbx" data-a="newtb">${ic('add')}<span>${t('at.newT')}</span></button>${one ? `<h1 class="mon">${tbSpan(attT, !W)}</h1>` : `<span class="monw"><button class="ib" data-a="prev" aria-label="${esc(t('p.mPrev'))}">${ic('right')}</button><h1>${W ? ymName(recM) : moShort(recM)}</h1><button class="ib" data-a="next" aria-label="${esc(t('p.mNext'))}" ${recM >= recYm(nowM, 12) ? 'disabled' : ''}>${ic('right')}</button></span>`}<span class="sp"></span><button class="q atb" data-a="adays">${ic('cal')}<span>${t('at.add')}</span></button><button class="q" data-a="aout" aria-label="${esc(t('p.recOut'))}" ${nd ? '' : 'disabled'}>${ic('share')}<span>${t('p.recOut')}</span></button></div>
-    <div class="atx"><p class="rcs">${say.join('')}</p>${ch}</div><div class="atg"><div class="card atc${attPen ? ' pen' : ''}" data-pn0="${attPen}">${tb}${pens}</div>${W && attD && !noP ? `<div class="card atd" data-ap="${attD}">${attPanel(attD)}</div>` : ''}</div>
+    <div class="atx"><p class="rcs">${say.join('')}</p>${ch}<button class="q sm ntb" data-a="note" title="${esc(t('nt.d'))}">${ic('desk')}<span>${t('nt.b')}</span></button></div><div class="atg"><div class="card atc${attPen ? ' pen' : ''}" data-pn0="${attPen}">${tb}${pens}</div>${W && attD && !noP ? `<div class="card atd" data-ap="${attD}">${attPanel(attD)}</div>` : ''}</div>
     ${!noP && (nd || now0) ? `<div class="atf"><button class="q" data-a="adays">${ic('cal')}<span>${t('at.add')}</span></button>${g0 ? `<button class="go" data-a="take" data-k="${g0}">${ic('prep')}<span>${dd(g0) === t0 ? t('at.take') : t('at.open', {d: kName(g0)})}</span></button>` : ''}</div>` : ''}
     <datalist id="attNm">${[...skaters.map(s => [s.id, s.name]), ...Object.entries(TB.gs).map(([i, g]) => [i, g.n])].filter(([i]) => !A.rows.some(r => r.id === i)).slice(0, 200).map(([, n]) => `<option value="${esc(n)}">`).join('')}</datalist>`;
   savedUi(); const w = box.querySelector('.atw'); if (w) { const k = attT + '|' + (one ? '' : recM); if (attSeen === k) { w.scrollLeft = was.x; w.scrollTop = was.y; } else { attSeen = k; const c = w.querySelector('thead th.on, thead th.td') || [...w.querySelectorAll('thead [data-ad]')].at(-1)?.parentElement; if (c && nd) w.scrollLeft = Math.max(0, c.offsetLeft - w.clientWidth * 0.62); } } const l = box.querySelector('.adl'); if (l) l.scrollTop = was.p;
@@ -163,16 +242,16 @@ function attHabit(ym, tid = attT) {
   const [Y, Mo] = ym.split('-').map(Number), out = Array.from({length: new Date(Y, Mo, 0).getDate()}, (_, i) => `${ym}-${pad2(i + 1)}`).filter(d => d >= t0 && ws.includes(wkd(d).getDay()) && !sesOf(d, tid).length && !DK(d, tid)); if (!out.length) return null;
   return {ym, l: out, last, w: ws.length > 6 ? t('at.every') : ws.map(w => new Date(2023, 0, 1 + w).toLocaleDateString(LOCALE[L], {weekday: 'short'})).join(L === 'en' ? ', ' : '・')};
 }
-async function habitGo(ym) { await attLoad(ym); const h = attHabit(ym); if (!h) return; attStep(() => h.l.forEach(d => attPut(d, o => { delete o.off; Object.assign(o, h.last[wkd(d).getDay()] || {}); }))); recM = ym; attD = ''; renderRec(); toast(t('at.added', {n: h.l.length}), 5000, {label: t('a.undo'), run: attUndo}); }
+async function habitGo(ym) { await attLoad(ym); const h = attHabit(ym); if (!h) return; const op = attStep(() => h.l.forEach(d => attPut(d, o => { delete o.off; Object.assign(o, h.last[wkd(d).getDay()] || {}); }, attT, {if: 1}))); recM = ym; attD = ''; renderRec(); toast(t('at.added', {n: h.l.length}), 5000, {label: t('a.undo'), run: () => attUndo(op)}); }
 
 /* ========== 表に書きこむ ==========
    ペンをえらんで、ますを押す。マウスなら、なぞってまとめて書ける。指でなぞると表が動くので、指では1つずつ押す */
 let attPt = null, attPtAt = 0;
 function inkTo(k, id, v) { const cur = attOf(k, id), auto = attRan(k).has(id); if (v === 'x' ? !DK(k)?.m[id] : cur === v && (DK(k)?.m[id] || auto)) return false; attPut(k, o => { delete o.off; if (v === 'x' || v === 'y' && auto) delete o.m[id]; else o.m[id] = v; }); return true; }
 function inkCell(c, P) { const k = c.dataset.cd, id = c.dataset.cs, q = k + '|' + id; if (P.seen.has(q)) return; P.seen.add(q); if (!P.v) P.v = attPen !== 'x' && attOf(k, id) === attPen && DK(k)?.m[id] ? 'x' : attPen; if (inkTo(k, id, P.v)) attPaint(k, id); }
-function inkEnd() { if (!attPt) return; const m = attOp; attOp = null; attPt = null; attPtAt = Date.now(); if (m?.size) { attUn.push(m); if (attUn.length > 80) attUn.shift(); } undoUi(); if (view === 'prep') renderPrep(); }
+function inkEnd() { if (!attPt) return; const m = attOp; attOp = null; attPt = null; attPtAt = Date.now(); attKeep(m); undoUi(); if (view === 'prep') renderPrep(); }
 const undoUi = () => document.querySelectorAll('.atu').forEach(b => { b.disabled = !attUn.length; });
-$('rec').addEventListener('pointerdown', e => { const c = e.target.closest?.('.ac'); if (!c || !attPen || e.button || e.pointerType !== 'mouse') return; e.preventDefault(); c.focus({preventScroll: true}); attPt = {id: e.pointerId, x: e.clientX, y: e.clientY, v: '', seen: new Set()}; attOp = new Map(); inkCell(c, attPt); });
+$('rec').addEventListener('pointerdown', e => { const c = e.target.closest?.('.ac'); if (!c || !attPen || e.button || e.pointerType !== 'mouse') return; e.preventDefault(); c.focus({preventScroll: true}); attPt = {id: e.pointerId, x: e.clientX, y: e.clientY, v: '', seen: new Set()}; attOp = []; inkCell(c, attPt); });
 addEventListener('pointermove', e => { const P = attPt; if (!P || e.pointerId !== P.id) return; const n = Math.max(1, Math.ceil(Math.hypot(e.clientX - P.x, e.clientY - P.y) / 22)); for (let i = 1; i <= n; i++) { const c = document.elementFromPoint(P.x + (e.clientX - P.x) * i / n, P.y + (e.clientY - P.y) * i / n)?.closest?.('#rec .ac'); if (c) inkCell(c, P); } P.x = e.clientX; P.y = e.clientY; });
 addEventListener('pointerup', inkEnd); addEventListener('pointercancel', inkEnd); addEventListener('blur', inkEnd);
 // 表の中は、矢印キーで動いて、1・2・3 で書ける(0 と Delete で消す)
@@ -215,7 +294,7 @@ function attPanel(k) {
   return `<div class="adh"><h2>${t('at.taking', {d: mdName(dd(k))})}</h2><p>${dd(k) === t0 ? `<i>${t('at.today')}</i>` : ''}${esc(sub)}</p>${rows.length ? `<button class="q sm adk" data-a="amsg" aria-haspopup="menu">${ic('msg')}<span>${t('at.msg')}</span></button>` : ''}<button class="ib" data-a="aedit" aria-label="${esc(t('at.edit'))}" title="${esc(t('at.edit'))}">${ic('edit')}</button><button class="ib shx" data-x aria-label="${esc(t('close'))}">${ic('x')}</button></div><div class="adg">${attHeadHtml(k, rows, ran)}</div>${known ? '' : `<p class="set-d adx">${t('at.newDay')}</p>`}<div class="adl">${attListHtml(k, rows, ran)}</div><div class="adf">${attFoot(k, rows, ran)}</div>`;
 }
 const attPans = k => document.querySelectorAll(k ? `[data-ap="${k}"]` : '[data-ap]');
-function attAll() { attPans().forEach(p => { const y = p.querySelector('.adl')?.scrollTop; p.innerHTML = attPanel(p.dataset.ap); const l = p.querySelector('.adl'); if (l) l.scrollTop = y; }); layers.forEach(l => l.redo?.()); if (view === 'rec') renderRec(); if (view === 'prep') renderPrep(); }
+function attAll() { attPans().forEach(p => { const y = p.querySelector('.adl')?.scrollTop; p.innerHTML = attPanel(p.dataset.ap); const l = p.querySelector('.adl'); if (l) l.scrollTop = y; }); layers.forEach(l => l.redo?.()); if (view === 'rec' && recTab === 'att') renderRec(); if (view === 'prep') renderPrep(); }
 // 1人ぶんだけ描き直す。押したしるしは、氷に描くように線が伸びる
 function attPaint(k, id) {
   const ran = attRan(k), rows = attRowsOf(k), r = rows.find(x => x.id === id);
@@ -224,20 +303,20 @@ function attPaint(k, id) {
   layers.forEach(l => l.stat?.()); undoUi(); if (view !== 'rec' || recTab !== 'att') return; const c = document.querySelector(`.ac[data-cd="${k}"][data-cs="${CSS.escape(id)}"]`); if (!c) { if (!attPt && (attOne() || k.slice(0, 7) === recM)) renderAtt(); return; }
   const M = attView(), m = M.at(k, id), x = DK(k)?.x?.[id]; c.innerHTML = amk(m, 'new') + (x ? '<i></i>' : ''); c.title = x || ''; c.setAttribute('aria-label', `${r?.n || ''} ${kName(k)} ${t('at.' + (m || 'u'))}`); const y = document.querySelector(`[data-ys="${CSS.escape(id)}"] b`), n = document.querySelector(`[data-yc="${k}"] b`); if (y) y.textContent = M.rows.find(q => q.id === id)?.y ?? ''; if (n) n.textContent = M.cnt(k) || '';
 }
-function attMark(k, id, m) { // もう一度押すと、しるしを消す
-  const auto = attRan(k).has(id), cur = DK(k)?.m[id] || ''; attStep(() => attPut(k, o => { delete o.off; o.m[id] = m === 'y' && auto || cur === m ? '' : m; })); if (m === 'y' && auto && (cur === '' || cur === 'y')) toast(t('at.autoT'), 3500); attPaint(k, id); if (view === 'prep') renderPrep();
+function attMark(k, id, m, on) { // もう一度押すと、しるしを消す。on:押したボタンが、もうそのしるしになっていた
+  const auto = attRan(k).has(id), cur = DK(k)?.m[id] || ''; attStep(() => attPut(k, o => { delete o.off; o.m[id] = m === 'y' && auto || on ? '' : m; })); if (m === 'y' && auto && (cur === '' || cur === 'y')) toast(t('at.autoT'), 3500); attPaint(k, id); if (view === 'prep') renderPrep();
 }
 function attMemo(anchor, k, id, cell) {
   const n = pOf(id)?.n || DK(k)?.nm?.[id] || '', ran = attRan(k).get(id);
   openPop(anchor, `<b>${esc(n)}<small class="mut"> ${esc(kName(k))}</small></b>${cell ? am3(attOf(k, id), true) : ''}${ran ? `<p class="mut">${t('at.ranN', {h: clock(new Date(ran.t)), n: ran.n})}</p>` : ''}<label class="fld"><span>${t('at.memo')}</span><input type="text" maxlength="30" value="${esc(DK(k)?.x?.[id] || '')}" placeholder="${esc(t('at.memoP'))}"></label><div class="row">${cell && DK(k)?.m[id] ? `<button class="q" data-k="clr">${t('at.clr')}</button>` : ''}<span class="sp"></span><button class="${cell ? 'q' : 'go'}" data-k="ok">${t(cell ? 'close' : 'a.decide')}</button></div>`, b => {
-    const i = b.querySelector('input'), save = () => { const v = i.value.trim(); if (v !== (DK(k)?.x?.[id] || '')) { attStep(() => attPut(k, o => { o.x = {...o.x, [id]: v}; if (v) (o.nm = o.nm || {})[id] = n; })); attPaint(k, id); } };
-    i.onchange = save; i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { save(); closePop(); } }; b.onclick = e => { const x = e.target.closest('button'); if (!x) return; save(); if (x.dataset.m) { attMark(k, id, x.dataset.m); return closePop(); } if (x.dataset.k === 'clr') { attStep(() => attPut(k, o => { delete o.m[id]; })); attPaint(k, id); } if (x.dataset.k) closePop(); }; if (!cell && wide()) i.focus();
+    let v0 = DK(k)?.x?.[id] || ''; const i = b.querySelector('input'), save = () => { const v = i.value.trim(); if (v !== v0) { v0 = v; attStep(() => attPut(k, o => { o.x = {...o.x, [id]: v}; if (v) (o.nm = o.nm || {})[id] = n; })); attPaint(k, id); } };
+    i.onchange = save; i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { save(); closePop(); } }; b.onclick = e => { const x = e.target.closest('button'); if (!x) return; save(); if (x.dataset.m) { attMark(k, id, x.dataset.m, x.classList.contains('on')); return closePop(); } if (x.dataset.k === 'clr') { attStep(() => attPut(k, o => { delete o.m[id]; })); attPaint(k, id); } if (x.dataset.k) closePop(); }; if (!cell && wide()) i.focus();
   }, 'msg attp');
 }
 // まとめて変えて、「元に戻す」を出す
-function attBulk(k, f, msg) { attStep(() => attPut(k, f)); attAll(); toast(msg, 4500, {label: t('a.undo'), run: attUndo}); }
+function attBulk(k, f, msg) { const op = attStep(() => attPut(k, f, attT, {if: 1})); attAll(); toast(msg, 4500, {label: t('a.undo'), run: () => attUndo(op)}); }
 async function attMake(k) { // 出席の人だけで順番をつくる。遅れて来る人は、あとに入れる
-  if (guard() || await changedNow()) return; const ran = attRan(k), v = r => attOf(k, r.id, attT, ran), all = attRowsOf(k), rows = all.filter(r => r.s && /[yl]/.test(v(r))), on = new Set(rows.map(r => 's:' + r.id)); if (!on.size) return;
+  if (guard() || await changedNow()) return; await attSync(true); const ran = attRan(k), v = r => attOf(k, r.id, attT, ran), all = attRowsOf(k), rows = all.filter(r => r.s && /[yl]/.test(v(r))), on = new Set(rows.map(r => 's:' + r.id)); if (!on.size) return;
   const p = curP() || await newPl(t('p.plNew', {d: new Date().toLocaleDateString(LOCALE[L], {month: 'numeric', day: 'numeric'})})), other = attClub ? new Set(skaters.filter(s => !all.some(r => r.id === s.id)).map(s => 's:' + s.id)) : new Set();
   const keep = asItems(p).filter(x => !isSk(x.e) || on.has(x.e) || other.has(x.e)), inn = new Set(keep.map(x => x.e)), add = [...rows.filter(r => v(r) === 'y'), ...rows.filter(r => v(r) === 'l')].map(r => 's:' + r.id).filter(e => !inn.has(e));
   if (!(await setOrder(p, [...keep, ...add.map(e => ({e, from: -1}))]))) return; layers.slice().forEach(l => l.close()); prepTab = wide() ? 'mem' : 'ord'; setView('prep'); toast(t('at.made', {n: on.size}), 4500, undoAct());
@@ -255,8 +334,8 @@ function openPerson(id) {
   L1.redo = () => { r = get() || r; b.querySelector('.sh h2').textContent = r.n; sb.innerHTML = `<div class="ptop">${pAv(r, 'lg')}<div><p class="mut">${esc(tbNm(tid))}  ${attOne(tid) ? '' : ymName(recM)}</p><div class="pst"></div></div></div>${days.length ? `<div class="pal"><span>${t('at.pAll')}</span>${['y', 'n'].map(x => `<button class="q sm" data-all="${x}">${amk(x)}${t('at.' + x)}</button>`).join('')}</div><div class="pdl">${days.map(k => attRow(k, r, attRan(k), kDay(k))).join('')}</div>` : `<p class="mut">${t('at.noneD1')}</p>`}`; L1.stat(); };
   L1.redo();
   b.addEventListener('click', async e => {
-    const x = e.target.closest('button'); if (!x) return; const k = x.closest('[data-pk]')?.dataset.pk; if (k && x.dataset.m) return attMark(k, id, x.dataset.m); if (k && x.dataset.a === 'amemo') return attMemo(x, k, id);
-    if (x.dataset.all) { const l = days.filter(d => !attOf(d, id)); attStep(() => l.forEach(d => attPut(d, o => { o.m[id] = x.dataset.all; }))); attAll(); return toast(t('at.pDone', {n: l.length}), 4500, {label: t('a.undo'), run: attUndo}); }
+    const x = e.target.closest('button'); if (!x) return; const k = x.closest('[data-pk]')?.dataset.pk; if (k && x.dataset.m) return attMark(k, id, x.dataset.m, x.classList.contains('on')); if (k && x.dataset.a === 'amemo') return attMemo(x, k, id);
+    if (x.dataset.all) { const l = days.filter(d => !attOf(d, id)); const op = attStep(() => l.forEach(d => attPut(d, o => { o.m[id] = x.dataset.all; }, tid, {if: 1}))); attAll(); return toast(t('at.pDone', {n: l.length}), 4500, {label: t('a.undo'), run: () => attUndo(op)}); }
     const a = x.dataset.k; if (a === 'runs') { L1.close(); return recSkater(id); } if (a === 'up') { if (guard()) return; L1.close(); return guestUp(id); }
     if (a === 'ren') { const n = await askText(t('at.renQ'), r.n); if (n) { tbPut(q => { if (q.gs[id]) q.gs[id].n = sNorm(n).slice(0, 40); }); attAll(); } return; } if (a === 'out') { L1.close(); outOf(id); }
   });
@@ -291,13 +370,13 @@ function openDays() {
   if (!need('att')) return; const pick = new Set(), last = attKeys().map(k => DK(k)).filter(a => a.f || a.t).at(-1);
   const L1 = openSheet(t('at.add'), `<p class="mut">${t('at.addD')}</p><button class="hbt" data-hb hidden></button>${calHtml()}${dyfHtml(last)}`, {cls: 'narrow days', foot: `<button class="q" data-x>${t('a.cancel')}</button><button class="go" data-ok disabled></button>`}), b = L1.box, go = b.querySelector('[data-ok]'), hb = b.querySelector('[data-hb]');
   const o = {tid: attT, pick, ym: view === 'rec' && recM && !attOne() ? recM : attDay0().slice(0, 7), on: () => { go.disabled = !pick.size; go.textContent = pick.size ? t('at.addN', {n: pick.size}) : t('at.add0'); const h = pick.size ? null : attHabit(o.ym); hb.hidden = !h; if (h) hb.innerHTML = ic('cal') + esc(t('at.habit', {w: h.w, m: moName(h.ym), n: h.l.length})); }}; calUi(b, o); hb.onclick = () => { L1.close(); if (view !== 'rec' || recTab !== 'att') { recTab = 'att'; LS.set('recTab', 'att'); setView('rec'); } habitGo(o.ym); };
-  go.onclick = async () => { const v = dyfRead(b), ms = new Set([...pick].map(d => d.slice(0, 7))); await Promise.all([...ms].map(m => attLoad(m))); let l; attStep(() => { l = dayAdd(pick, v); }); L1.close(); const t0 = attDay0(), to = l.find(k => dd(k) >= t0) || l[0]; recTab = 'att'; LS.set('recTab', 'att'); recM = to.slice(0, 7); attD = to; attSeen = ''; if (view === 'rec') renderRec(); else setView('rec'); toast(t('at.added', {n: l.length}), 4500, {label: t('a.undo'), run: () => { attD = ''; attUndo(); }}); };
+  go.onclick = async () => { const v = dyfRead(b), ms = new Set([...pick].map(d => d.slice(0, 7))); await Promise.all([...ms].map(m => attLoad(m))); let l; const op = attStep(() => { l = dayAdd(pick, v); }); L1.close(); const t0 = attDay0(), to = l.find(k => dd(k) >= t0) || l[0]; recTab = 'att'; LS.set('recTab', 'att'); recM = to.slice(0, 7); attD = to; attSeen = ''; if (view === 'rec') renderRec(); else setView('rec'); toast(t('at.added', {n: l.length}), 4500, {label: t('a.undo'), run: () => { attD = ''; attUndo(op); }}); };
 }
 function openDayEdit(k) {
-  const L1 = openSheet(kName(k), `${dyfHtml(DK(k))}<div class="dye"><button class="q" data-more>${ic('add')}${t('at.more')}</button>${sesOf(dd(k)).includes(k) ? `<button class="q" data-del>${ic('trash')}${t('at.del')}</button>` : ''}</div>`, {cls: 'narrow days', foot: `<button class="q" data-x>${t('a.cancel')}</button><button class="go" data-ok>${t('a.decide')}</button>`}), b = L1.box, set = () => attPut(k, o => { delete o.off; Object.assign(o, dyfRead(b)); });
+  const L1 = openSheet(kName(k), `${dyfHtml(DK(k))}<div class="dye"><button class="q" data-more>${ic('add')}${t('at.more')}</button>${sesOf(dd(k)).includes(k) ? `<button class="q" data-del>${ic('trash')}${t('at.del')}</button>` : ''}</div>`, {cls: 'narrow days', foot: `<button class="q" data-x>${t('a.cancel')}</button><button class="go" data-ok>${t('a.decide')}</button>`}), b = L1.box, v0 = dyfRead(b), set = () => { const v = dyfRead(b); attPut(k, o => { delete o.off; for (const q in v) if (v[q] !== v0[q]) o[q] = v[q]; }); };
   b.querySelector('[data-ok]').onclick = () => { attStep(set); L1.close(); attAll(); };
   b.querySelector('[data-more]').onclick = async () => { let n; attStep(() => { set(); [n] = dayAdd([dd(k)], {}); }); L1.close(); layers.slice().forEach(l => l.close()); attD = n; if (view === 'rec') renderRec(); openDayEdit(n); };
-  const x = b.querySelector('[data-del]'); if (x) x.onclick = () => { layers.slice().forEach(l => l.close()); if (k !== attDay0()) attD = ''; const n = kName(k); attStep(() => { if (!attT && k === dd(k) && ranAll().has(k)) attPut(k, o => { for (const q in o) delete o[q]; o.m = {}; o.off = 1; }); else attDrop(k); }); attAll(); toast(t('at.deleted', {d: n}), 4500, {label: t('a.undo'), run: attUndo}); };
+  const x = b.querySelector('[data-del]'); if (x) x.onclick = () => { layers.slice().forEach(l => l.close()); if (k !== attDay0()) attD = ''; const n = kName(k), op = attStep(() => attDrop(k, attT, !attT && k === dd(k) && ranAll().has(k))); attAll(); toast(t('at.deleted', {d: n}), 4500, {label: t('a.undo'), run: () => attUndo(op)}); };
 }
 
 /* ========== 表を作る・えらぶ・直す ========== */
@@ -334,23 +413,23 @@ function openTb(tid = null, from = null) {
   draw();
 }
 async function tbDel(tid) { // 消しても、すぐなら戻せる
-  const T = tbOf(tid); if (!T || !tid || !(await askBox(t('at.rmQ', {n: tbNm(tid)}), {ok: t('a.del')}))) return; const was = structuredClone(T), i = TB.list.indexOf(T), D = structuredClone(AD(tid).d), key = attKey('', tid), n = tbNm(tid);
-  tbPut(r => { r.list = r.list.filter(x => x.id !== tid); }); attWrite(() => del('kv', key)); AT.delete(tid); await tbGo('');
-  toast(t('at.rmd', {n}), 7000, {label: t('a.undo'), run: async () => { tbPut(r => { if (!r.list.some(x => x.id === tid)) r.list.splice(i, 0, structuredClone(was)); }); const A = AD(tid); Object.assign(A.d, D); A.ms.set('*', Promise.resolve()); A.ok.add('*'); attWrite(() => put('kv', D, key)); await tbGo(tid); }});
+  const T = tbOf(tid); if (!T || !tid || !(await askBox(t('at.rmQ', {n: tbNm(tid)}), {ok: t('a.del')}))) return; const was = structuredClone(T), i = TB.list.indexOf(T), key = attKey('', tid), n = tbNm(tid); let D = structuredClone(AD(tid).d); // 戻すときのために、消す直前の中身をとっておく
+  tbPut(r => { r.list = r.list.filter(x => x.id !== tid); }); attWrite(async () => { await tx('kv', 'readwrite', st => { st.get(key).onsuccess = e => { D = e.target.result || D; st.delete(key); }; }); attPend = attPend.filter(p => p.key !== key); }); AT.delete(tid); await tbGo('');
+  toast(t('at.rmd', {n}), 7000, {label: t('a.undo'), run: async () => { tbPut(r => { if (!r.list.some(x => x.id === tid)) r.list.splice(i, 0, structuredClone(was)); }); const A = AD(tid); A.ms.set('*', attWrite(async () => { await put('kv', D, key); Object.assign(A.d, attDays(D)); A.ok.add('*'); })); await tbGo(tid); }});
 }
 
 /* ========== 押したとき(表・その日の欄・スマホの1枚で共通)========== */
 function attClick(e) {
   const b = e.target.closest('button'); if (!b) return; const a = b.dataset.a, k = b.closest('[data-ap]')?.dataset.ap || attD, id = b.closest('[data-ps]')?.dataset.ps;
-  if (id && b.dataset.m) return attMark(k, id, b.dataset.m); if (id && a === 'amemo') return attMemo(b, k, id);
+  if (id && b.dataset.m) return attMark(k, id, b.dataset.m, b.classList.contains('on')); if (id && a === 'amemo') return attMemo(b, k, id);
   if (b.dataset.cd) { if (!attPen) return attMemo(b, b.dataset.cd, b.dataset.cs, true); if (Date.now() - attPtAt < 500 && e.detail) return; attStep(() => inkCell(b, {v: '', seen: new Set()})); undoUi(); return; }
   if (b.dataset.pen) { attPen = attPen === b.dataset.pen ? '' : b.dataset.pen; closePop(); return renderAtt(); } if (b.dataset.pn) return openPerson(b.dataset.pn); if (b.dataset.fl) { attF = attF === b.dataset.fl ? '' : b.dataset.fl; attPans(k).forEach(p => { p.innerHTML = attPanel(k); }); return; }
   if (b.dataset.ad) { attD = b.dataset.ad; attF = ''; return wide() ? renderAtt() : openTake(attD); } if (b.dataset.ac != null) { attClub = b.dataset.ac; return renderAtt(); }
   if (a === 'nadd') return nameGo(b.parentElement.querySelector('input')); if (a === 'nmgo') { const i = $('rec').querySelector('.ar input'); i?.focus({preventScroll: true}); return i?.scrollIntoView({block: 'center'}); } if (a === 'aundo') return attUndo(); if (a === 'habit') return habitGo(b.dataset.ym); if (a === 'tabs') return openTables(b); if (a === 'newtb') return openTb();
   if (a === 'take') return openTake(b.dataset.k); if (a === 'adays') return openDays(); if (a === 'aedit') return openDayEdit(k); if (a === 'gosk') return openSkater(null); if (a === 'amake') return attMake(k); if (a === 'amsg') return openMenu(b, [dd(k) >= attDay0() && {ic: 'msg', label: t('at.ask'), sub: t('at.askS'), run: () => openAsk(k)}, {ic: 'paste', label: t('at.read'), sub: t('at.readS'), run: () => openRead(k)}, {ic: 'share', label: t('at.res'), sub: t('at.resS'), run: () => openAttText(k)}]);
   if (a === 'arest') { // まだの人を、まとめて書く
-    const ran = attRan(k), p = dd(k) === attDay0() ? curP() : null, l = attRowsOf(k).filter(r => !r.old && !attOf(k, r.id, attT, ran)), inn = p ? l.filter(r => p.ids.includes('s:' + r.id)) : [], go = (a, v) => attBulk(k, o => { delete o.off; a.forEach(r => { o.m[r.id] = v; }); }, t(v === 'y' ? 'at.restOk' : 'at.restNo', {n: a.length}));
+    const ran = attRan(k), p = dd(k) === attDay0() ? curP() : null, l = attRowsOf(k).filter(r => !r.old && !attOf(k, r.id, attT, ran)), inn = p ? l.filter(r => p.ids.includes('s:' + r.id)) : [], go = (a, v) => { a = a.filter(r => !attOf(k, r.id)); if (a.length) attBulk(k, o => { delete o.off; a.forEach(r => { o.m[r.id] = v; }); }, t(v === 'y' ? 'at.restOk' : 'at.restNo', {n: a.length})); };
     return openMenu(b, [{ic: 'mky', label: t('at.restY', {n: l.length}), run: () => go(l, 'y')}, inn.length && inn.length < l.length && {ic: 'mky', label: t('at.restO', {n: inn.length}), sub: t('at.restOD'), run: () => go(inn, 'y')}, {ic: 'mkn', label: t('at.restN', {n: l.length}), run: () => go(l, 'n')}]);
   }
-  if (a === 'aout') return openOut(b);
+  if (a === 'note') return openNote(); if (a === 'aout') return openOut(b);
 }

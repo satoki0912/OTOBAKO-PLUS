@@ -126,7 +126,7 @@ function openRead(k0) {
     const l = rows(), fresh = []; for (const e of l) if (e.to === '+') { e.to = 'g' + uid(); fresh.push([e.to, sNorm(e.raw).slice(0, 40)]); } const al = l.filter(e => e.raw && !fresh.some(([i]) => i === e.to) && norm(e.raw) !== norm(pOf(e.to)?.n || '')).map(e => [norm(e.raw), e.to]), tid = attT;
     if (fresh.length || al.length) tbPut(r => { const T = tid ? r.list.find(q => q.id === tid) : r.main; for (const [i, n] of fresh) { r.gs[i] = {n}; if (T) T.mem = [...(T.mem || []).filter(q => q !== i), i]; } for (const [n, i] of al) r.al[n] = i; });
     const by = new Map(); for (const e of l) for (const [k, o] of e.m) { if (!by.has(k)) by.set(k, []); by.get(k).push([e.to, o]); } await Promise.all([...by.keys()].map(k => attLoad(k.slice(0, 7))));
-    attStep(() => { for (const [k, a] of by) attPut(k, o => { delete o.off; for (const [i, v] of a) { o.m[i] = v.v; o.x = {...o.x, [i]: v.x}; } }); }); L1.close(); attAll(); toast(t('at.rdDone', {n: l.length}), 5000, {label: t('a.undo'), run: attUndo});
+    const op = attStep(() => { for (const [k, a] of by) attPut(k, o => { delete o.off; for (const [i, v] of a) { o.m[i] = v.v; o.x = {...o.x, [i]: v.x}; } }); }); L1.close(); attAll(); toast(t('at.rdDone', {n: l.length}), 5000, {label: t('a.undo'), run: () => attUndo(op)});
   };
   draw(); if (wide()) x.focus();
 }

@@ -338,7 +338,7 @@ const shareNote = () => hasOrig() ? '\n\n' + t('a.sharedDel') : '';
 function afterSync() { dropUndo(); for (const [set, get] of [[sel, byId], [skSel, skById]]) for (const x of [...set]) if (!get(x)) set.delete(x); pruneQueue(); if (qi >= 0 && curUrl && au.paused && !gapT && !brk && !wantPlay && au.currentTime < 1) playAt(qi, false); renderAll(); updateNp(); storage(); }
 // 読み直しの最中なら待つ。並びが変わっていたら、番号がずれるのでその操作はやめて知らせる
 async function changedNow() { if (syncP && await syncP) { toast(t('a.synced'), 3500); return true; } return false; }
-const syncSoon = () => { if (!document.hidden && !dg) syncShared().then(c => { if (c) toast(t('a.synced'), 3500); }); };
+const syncSoon = () => { if (document.hidden) return; if (booted) attSync(); if (!dg) syncShared().then(c => { if (c) toast(t('a.synced'), 3500); }); };
 addEventListener('focus', syncSoon); document.addEventListener('visibilitychange', syncSoon);
 
 /* ========== 順番 ========== */
@@ -620,7 +620,7 @@ function selOff() { selMode = false; sel.clear(); skSel.clear(); }
 function clearPicked() { selOff(); renderLibHead(); renderLib(); renderSk(); }
 function renderLibHead() {
   $('nSongs').textContent = tracks.length || ''; $('nSk').textContent = skaters.length || ''; if (!libOpen()) return; const sk = libView === 'sk'; $('libT').textContent = t(sk ? 'skaters' : 'songs');
-  $('q').placeholder = t(sk ? 'a.findSk' : 'a.findSong'); $('sortL').textContent = t('sort.' + S.sortDir); $('bAddSrc').innerHTML = `${ic('add')}<span>${t(sk ? 'a.newSk' : 'a.import')}</span>`; const none = !(sk ? skaters : tracks).length; $('bAddSrc').className = none ? 'go' : 'pri'; $('bSel').hidden = none; $('bSel').classList.toggle('on', selMode); $('bSel').querySelector('span').textContent = t(selMode ? 'p.selEnd' : 'a.pick'); $('bSort').hidden = none; $('lib').querySelector('.find').hidden = none;
+  $('q').placeholder = t(sk ? 'a.findSk' : 'a.findSong'); $('sortL').textContent = t('sort.' + S.sortDir); $('bAddSrc').innerHTML = `${ic('add')}<span>${t(sk ? 'a.newSk' : 'a.import')}</span>`; const none = !(sk ? skaters : tracks).length; $('bAddSrc').className = none ? 'go' : 'pri'; $('bSel').hidden = none; $('bSel').classList.toggle('on', selMode); $('bSel').querySelector('span').textContent = t(selMode ? 'p.selEnd' : 'a.pick'); $('bSort').hidden = none; $('bNote').hidden = !sk; $('lib').querySelector('.find').hidden = none;
   $('clubList').innerHTML = clubs().map(c => `<option value="${esc(c)}">`).join(''); let ch;
   if (sk) { const cl = clubs(); if (libF.sk && libF.sk !== NOONE && !cl.includes(libF.sk)) libF.sk = ''; ch = [['', t('all'), skaters.length], ...cl.map(c => [c, c, skaters.filter(s => s.club === c).length])]; if (cl.length && skaters.some(s => !s.club)) ch.push([NOONE, t('noClub'), skaters.filter(s => !s.club).length]); }
   else { const cs = [...new Set(tracks.flatMap(catsOf))].sort(catCmp), un = unassigned().length; if (libF.songs && libF.songs !== NOONE && !cs.includes(libF.songs)) libF.songs = ''; if (libF.songs === NOONE && !un) libF.songs = ''; ch = [['', t('all'), tracks.length]]; if (un) ch.push([NOONE, t('a.unassigned'), un]); if (cs.length > 1 || cs[0] !== UNC) ch.push(...cs.map(c => [c, catLabel(c), tracks.filter(x => catsOf(x).includes(c)).length])); }
@@ -636,9 +636,10 @@ $('bSel').onclick = () => { selMode ? selOff() : selMode = true; renderLibHead()
 $('bSort').onclick = () => openMenu($('bSort'), ['asc', 'desc', 'added'].map(v => ({label: t('sort.' + v), on: S.sortDir === v, run: () => { S.sortDir = v; saveS(); sortTracks(); renderAll(); }})));
 const impMenu = a => openMenu(a, [{ic: 'note', label: t('a.impFiles'), sub: t('a.impFilesD'), run: () => $('fFiles').click()}, isIOS ? null : {ic: 'folder', label: t('importDir'), sub: t('a.impDirD'), run: () => $('fDir').click()}, {ic: 'phone', label: t('link.choose'), sub: t('a.impPhoneD'), run: receiveDlg}, '-', {ic: 'backup', label: t('a.fromBackup'), sub: t('a.fromBackupD'), run: () => { openSettings('backup'); bkMode = 'restore'; $('fBk').click(); }}]);
 $('bAddSrc').onclick = () => { if (guard()) return; libView === 'sk' ? openSkater(null) : impMenu($('bAddSrc')); };
+$('bNote').onclick = () => openNote();
 $('fFiles').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
 $('fDir').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
-$('fBk').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (bkMode === 'check') bkCheckOnly(f); else bkRestore(f); };
+$('fBk').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f && await isNote(f)) return noteFile(); if (bkMode === 'check') bkCheckOnly(f); else bkRestore(f); };
 function flagsOf(tr) {
   let h = ''; if (needsConv(tr)) h += `<button class="flag" data-a="conv">${ic('convert')}${t('cv.row', {k: convExt(tr)})}</button>`;
   if (S.silence && silFound(tr) && tr.silDec !== 'keep') h += tr.silDec === 'cut' ? `<button class="flag cut" data-a="sil">${ic('cut')}${t('silCutShort')}</button>` : `<button class="flag" data-a="sil">${ic('wave')}${t('silShort', {s: Math.max(tr.silH || 0, tr.silT || 0).toFixed(1)})}</button>`; return h;
@@ -766,7 +767,7 @@ async function delSongs(ids) {
   if (!(await askBox(t('delSongsQ', {n: ids.length}) + (hit ? '\n\n' + t('delPlaying') : '') + shareNote(), {ok: t('a.del')}))) return false;
   const gone = new Set(ids), plUp = pls.filter(p => p.ids.some(x => gone.has(x))).map(p => ({...p, ids: p.ids.filter(x => !gone.has(x))}));
   const skUp = skaters.filter(s => s.songs.some(x => gone.has(x)) || gone.has(s.fp) || gone.has(s.sp)).map(s => ({...s, songs: s.songs.filter(x => !gone.has(x)), fp: gone.has(s.fp) ? null : s.fp, sp: gone.has(s.sp) ? null : s.sp}));
-  try { await txm(['tracks', 'files', 'playlists', 'skaters'], 'readwrite', (ts, fs, ps, ss) => { ids.forEach(id => { ts.delete(id); fs.delete(id); }); plUp.forEach(p => ps.put(p)); skUp.forEach(x => ss.put(x)); }); } catch { return toast(t('saveFail')); }
+  try { await txm(['tracks', 'files', 'playlists', 'skaters'], 'readwrite', (ts, fs, ps, ss) => { ids.forEach(id => { ts.delete(id); fs.delete(id); }); plUp.forEach(p => ps.put(p)); skUp.forEach(x => skPut(ss, x)); }); } catch { return toast(t('saveFail')); }
   const wasNow = nowTid();
   tracks = tracks.filter(x => !gone.has(x.id)); plUp.forEach(u => Object.assign(pls.find(p => p.id === u.id), u)); skUp.forEach(u => Object.assign(skById(u.id), u));
   dropUndo(); logOp(t('op.delSongs', {n: ids.length})); selOff(); if (ctx?.type === 'lib') await pvEnd(); pruneQueue();
@@ -853,7 +854,7 @@ function openAssign(ids) {
         if (r.pg) setSlot(s, r.pg.toLowerCase(), r.tr.id); else if (!s.songs.includes(r.tr.id)) s.songs.push(r.tr.id);
         touched.add(s);
       }
-      await txm(['skaters'], 'readwrite', ss => { touched.forEach(s => ss.put(s)); });
+      await txm(['skaters'], 'readwrite', ss => { touched.forEach(s => skPut(ss, s)); });
       selOff(); L1.close(); sortSk(); renderAll(); updateNp();
       const list = [...touched]; if (!curP()?.ids.length) { prepTab = 'mem'; setView('prep'); return toast(t('p.asgNext', {n, m: list.length}), 6000); } toast(t('a.assigned', {n, m: list.length}), 6000, {label: t('a.toOrderAll'), run: () => { const inn = new Set(curP()?.ids || []); const add = list.filter(s => !inn.has('s:' + s.id)); add.length ? addEntries(add.map(s => 's:' + s.id), add[0].name) : toast(t('a.allIn')); }});
     }
