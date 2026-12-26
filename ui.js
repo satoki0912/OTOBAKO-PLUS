@@ -147,12 +147,22 @@ function setView(v) {
 // いまの場所の下に引かれた線は、押したところまで滑っていく
 function navMark() {
   document.querySelectorAll('#nav button').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  const b = $('nav').querySelector('.on'), m = $('navM'); if (b) { m.style.transform = `translateX(${b.offsetLeft}px)`; m.style.width = b.offsetWidth + 'px'; }
+  navLine();
   const hint = !tracks.length ? 'songs' : unassigned().length && !skaters.length ? 'sk' : ''; document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('nh', x.dataset.v === hint && view !== hint));
 }
 $('nav').onclick = e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); };
 $('mini').onclick = () => setView('rink'); $('brand').onclick = () => openPlan();
-addEventListener('resize', () => { navMark(); sizeRink(); marquee(); placeClock(); });
+// 上の段(ロゴ・メニュー・時計・ボタン)が重ならないようにする。幅は、文字の大きさ・言葉・「オフライン」などの表示の有無で変わるので、
+// 画面の幅の数字では決めずに実際のすき間を測り、足りなければ、大事でない物から順に小さくする(ft1〜ft8。中身は style.css)
+const FT = 8, inkOf = s => [...document.querySelectorAll(s)].map(e => e.getBoundingClientRect()).filter(r => r.width);
+function fitTop() {
+  const c = document.body.classList; for (let i = 1; i <= FT; i++) c.remove('ft' + i); if (c.contains('nodata')) return;
+  const wide1 = innerWidth >= 900, need = wide1 ? 12 : 2, room = () => { const g = [inkOf('#top>*'), wide1 && getComputedStyle($('nav')).visibility !== 'hidden' ? inkOf('#nav button') : [], inkOf('#tools>*')].filter(x => x.length); return Math.min(...g[0].map(r => r.left), innerWidth - Math.max(...g.at(-1).map(r => r.right)), ...g.slice(1).map((x, i) => Math.min(...x.map(r => r.left)) - Math.max(...g[i].map(r => r.right)) - need)); };
+  for (let i = 1; i <= FT && room() < 0; i++) c.add('ft' + i); navLine();
+}
+const navLine = () => { const b = $('nav').querySelector('.on'), m = $('navM'); if (b) { m.style.transform = `translateX(${b.offsetLeft}px)`; m.style.width = b.offsetWidth + 'px'; } };
+addEventListener('resize', () => { if (!booted) return; fitTop(); navMark(); sizeRink(); marquee(); placeClock(); });
+{ const o = new ResizeObserver(() => fitTop()); for (const x of ['top', 'nav', 'tools', 'clock']) o.observe($(x)); document.querySelectorAll('#top>*, #nav button, #tools>*').forEach(e => o.observe(e)); document.fonts?.ready.then(fitTop); }
 new ResizeObserver(() => booted && sizeRink()).observe($('rink'));
 // 知らせなどを置く高さ。下の操作が隠れているときは、下のメニューの上
 // お知らせを出す高さ。下に並ぶボタン(流す・メニュー・順番のきめかた・黄色いボタン)を隠さない所にする
@@ -602,7 +612,7 @@ async function demoEnd() { if (!(await askBox(t('p.dmQ'), {ok: t('p.dmOk')}))) r
 
 /* ========== はじめの画面 ========== */
 $('hello').onclick = async e => {
-  const b = e.target.closest('[data-a]'), a = b?.dataset.a; if (!a) return; if (a === 'files') $('fFiles').click(); if (a === 'restore') { bkMode = 'restore'; $('fBk').click(); } if (a === 'sk') openSkater(null); if (a === 'att') { LS.set('go', '1'); recTab = 'att'; LS.set('recTab', 'att'); renderAll(); setView('rec'); }
+  const b = e.target.closest('[data-a]'), a = b?.dataset.a; if (!a) return; if (a === 'files') $('fFiles').click(); if (a === 'restore') { bkMode = 'restore'; $('fBk').click(); } if (a === 'sk') openSkater(null); if (a === 'scan') openScan(); if (a === 'att') { LS.set('go', '1'); recTab = 'att'; LS.set('recTab', 'att'); renderAll(); setView('rec'); }
   if (a === 'demo') {
     if (b.disabled) return; b.disabled = true; initAudio(); const s = b.querySelector('small'), was = s.textContent; try { if (!(await loadJs('demo.js', () => window.Demo))) throw new Error('demo'); await window.Demo.make(p => { s.textContent = t('p.dmMake', {p: Math.round(p * 100)}); b.style.setProperty('--p', p * 100 + '%'); }); setView('prep'); } catch (x) { logErr('app', x, 'demo'); toast(errText(x), 5000); } b.disabled = false; s.textContent = was; b.style.removeProperty('--p');
   }

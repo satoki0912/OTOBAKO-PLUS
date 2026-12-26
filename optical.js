@@ -530,7 +530,7 @@ if (typeof window !== 'undefined') {
 // ---------- 受け取り画面(Otobaco 本体で使う。色や形は Otobaco のデザインに合わせる) ----------
 const CSS = `
 .obo-back{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:12px}
-.obo-card{width:min(1060px,100%);max-height:calc(100vh - 24px);overflow:auto;background:light-dark(#ffffff,#1f2127);color:var(--ink,#141a26);border:1px solid var(--line2,#d0d5dd);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.32)}
+.obo-card{width:min(1060px,100%);max-height:calc(100vh - 24px);overflow:auto;background:var(--panel,#ffffff);color:var(--ink,#141a26);border:1px solid var(--line2,#d0d5dd);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.32)}
 .obo-h{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line,#e3e6eb);position:sticky;top:0;background:inherit;z-index:2}
 .obo-h h3{margin:0;font-size:calc(18px*var(--fz,1));flex:1;min-width:0}
 .obo-chip{display:inline-flex;align-items:center;gap:6px;max-width:45%;padding:3px 12px;border-radius:99px;background:color-mix(in srgb,var(--acc,#1f6feb) 14%,transparent);color:var(--ink,#141a26);font-size:calc(13px*var(--fz,1));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -571,7 +571,7 @@ const CSS = `
 .obo-kv b{font-variant-numeric:tabular-nums;font-size:calc(15px*var(--fz,1))}
 .obo-files{margin:6px 0;padding-left:1.2em;font-size:calc(14px*var(--fz,1));line-height:1.6}
 .obo-tip{font-size:calc(13px*var(--fz,1));color:var(--sub,#5b6474);line-height:1.6;margin:8px 0 0}
-.obo-err{color:light-dark(#c42b1c,#ff9aa2);font-weight:700}
+.obo-err{color:#c42b1c;color:light-dark(#c42b1c,#ff9aa2);font-weight:700}
 .obo-done{font-size:calc(26px*var(--fz,1));font-weight:800;margin:4px 0 8px}
 `;
 function el(tag, attrs, ...kids) { const e = document.createElement(tag); if (attrs) for (const k in attrs) { if (k.startsWith('on')) e[k] = attrs[k]; else e.setAttribute(k, attrs[k]); } for (const k of kids) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k))); return e; }
