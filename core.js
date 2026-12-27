@@ -1,7 +1,7 @@
 // おとばこplus 中核(データ・再生・取り込み・バックアップ・変換)。画面は ui.js、plusだけの機能は plus.js
 'use strict';
 const $ = id => document.getElementById(id);
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 /* ========== 設定 ==========
    項目の名前は「おとばこ」「おとばこα」と同じ。バックアップをどの版でも読めるように、使わない項目(skin など)も消さずに持っておく */

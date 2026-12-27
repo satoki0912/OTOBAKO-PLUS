@@ -2,7 +2,7 @@
 // 版を上げるときは、この VERSION と core.js の VERSION、index.html の obp-ver、i18n.js の OBP_I18N_VER を同じ値にする
 // 同じ住所にある「おとばこ」は、更新のときに自分のもの以外のキャッシュを消す。巻き込まれないよう、本体は Cache ではなく IndexedDB に置く
 // plan.txt・feedback.txt は、上げ直したらすぐ反映されるよう、ここには入れない
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const DB = 'otobako-plus-shell', ST = 'f';
 const FILES = ['index.html', 'style.css', 'splash.js', 'i18n.js', 'sound.js', 'core.js', 'codes.js', 'license.js', 'ui.js', 'ops.js', 'plus.js', 'att.js', 'attio.js', 'otocode.js', 'set.js', 'demo.js', 'edit.js', 'board.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-mask.png', 'apple-touch-icon.png', 'font-regular.woff2', 'font-bold.woff2', 'qr.js', 'optical.js', 'code.html', 'reply.html'];
 const CHECK = ['index.html', 'core.js', 'i18n.js']; // 中に同じ版の番号が書いてあるか確かめるファイル

@@ -26,6 +26,8 @@ try { Object.assign(PLAN, planParse(LS.get('plan') || '')); } catch {}
 /* いまの状態。st: trial=お試し中 / paid=契約中 / basic=基本だけ。u: open=止めるまで / ever=永年 / '2027-03-31' */
 const LIC = {st: 'trial', left: 30, until: 0, u: '', id: '', late: false, why: ''};
 const has = () => LIC.st !== 'basic';
+// スマホかどうか。保護者向けのコードだけで使う(「PC版サイトを表示」にしていても分かるよう、画面の大きさも見る)
+const isPhone = () => navigator.userAgentData?.mobile === true || /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent) || matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600;
 const dayStart = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return +d; };
 const lic0 = {d: null, c: '', sim: false}; // d:{i, u, gone} 確かめ終わった利用コード
 // 端末の時計を戻しても延びないよう、いちばん進んだ日付も覚えておく
@@ -35,9 +37,9 @@ function licCalc() {
   const o = {st: 'basic', left: 0, until: 0, u: '', id: '', late: false, why: ''}, d = lic0.d;
   if (lic0.sim) return {...o, why: 'trial'};
   if (d) {
-    const stop = d.gone || PLAN.stop.includes(d.i), end = /^\d/.test(d.u) ? +new Date(d.u + 'T23:59:59') : 0; Object.assign(o, {id: d.i, u: d.u, until: end});
-    if (!stop && (!end || now <= end + GRACE * DAY)) return {...o, st: 'paid', left: end ? Math.ceil((end - now) / DAY) : 0, late: !!end && now > end};
-    o.why = stop ? 'stop' : 'end';
+    const stop = d.gone || PLAN.stop.includes(d.i), pc = Codes.phone(d.i) && !isPhone(), end = /^\d/.test(d.u) ? +new Date(d.u + 'T23:59:59') : 0; Object.assign(o, {id: d.i, u: d.u, until: end});
+    if (!stop && !pc && (!end || now <= end + GRACE * DAY)) return {...o, st: 'paid', left: end ? Math.ceil((end - now) / DAY) : 0, late: !!end && now > end};
+    o.why = stop ? 'stop' : pc ? 'phone' : 'end';
   } else o.why = 'trial';
   const te = dayStart(t0) + PLAN.days * DAY; // 夜おそくの貸切でも途中で切れないよう、最後の日の次の朝6時まで使える
   if (PLAN.days > 0 && now < te + 6 * 3600e3) return {...o, st: 'trial', left: Math.max(1, Math.ceil((te - now) / DAY)), until: te - 1};
@@ -65,12 +67,12 @@ async function licLoad() {
   if (/^#trial-end$/.test(location.hash)) lic0.sim = true; // 売る人が、お試しが終わった画面を確かめるとき
   await licSync().catch(e => logErr('license', e)); licApply(true);
 }
-// 結果 {ok} か {why}。typo=打ちまちがい / net=ネットが要る / bad=登録されていない / stop / end / old
+// 結果 {ok} か {why}。typo=打ちまちがい / net=ネットが要る / bad=登録されていない / phone=スマホ専用 / stop / end / old
 async function licSet(txt) {
   const c = Codes.find(txt); if (!c) return {why: 'none'}; if (!Codes.ok(c)) return {why: 'typo'}; if (!self.crypto?.subtle) return {why: 'old'};
   try {
     const k = await Codes.key(c), h = await Codes.mark(k); let d = licFind(h), got = true; if (!d || !Codes.EVER[d.i]) { got = await planLoad(true); d = licFind(h); } // 新しく足されたコードかもしれないので、いちばん新しい plan.txt も見る
-    if (!d) return {why: got ? 'bad' : 'net'}; if (PLAN.stop.includes(d.i)) return {why: 'stop'};
+    if (!d) return {why: got ? 'bad' : 'net'}; if (PLAN.stop.includes(d.i)) return {why: 'stop'}; if (Codes.phone(d.i) && !isPhone()) return {why: 'phone'};
     if (/^\d/.test(d.u) && Date.now() > +new Date(d.u + 'T23:59:59') + GRACE * DAY) return {why: 'end'};
     lic0.d = d; lic0.c = c; lic0.sim = false; LS.set('lic', JSON.stringify({c, k, ...d})); licApply(true); return {ok: true, d};
   } catch (e) { logErr('license', e); return {why: 'bad'}; }
